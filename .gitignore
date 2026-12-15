@@ -1,0 +1,76 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon
+._*
+.Spotlight-V100
+.Trashes
+
+# Cloned source repositories (gigabytes of AOSP, kernel, and vitasdk git trees)
+sources/*
+!sources/.gitkeep
+.repo/
+
+# Build and downloaded output artifacts
+output/*
+!output/.gitkeep
+out/
+ccache/
+
+# Temporary build directories & files
+.tmp*
+*.tmp
+*.log
+app/build/
+app/*.vpk
+app/*.self
+app/*.velf
+
+# Compiled binaries, kernels, and Android images
+*.bin
+*.elf
+*.skprx
+*.vpk
+*.cpio.xz
+*.cpio.zst
+*.zst
+*.tar.gz
+*.dtb
+*.img
+*.apk
+*.apex
+*.dex
+*.odex
+*.vdex
+*.art
+zImage
+uImage
+
+# Sensitive local configurations & signing keys
+configs/wifi.conf
+*.keystore
+*.jks
+*.pk8
+*.pem
+
+# Object files & dependency lists
+*.o
+*.a
+*.so
+*.d
+!*.d/
+
+# Editor and IDE directories
+.vscode/
+.idea/
+*.swp
+*~
+
+# Antigravity & AI workspace local rules and customizations
+.antigravity/
+.agents/
+.gemini/
+AGENTS.md
+GEMINI.md
+TO_TEST.md
