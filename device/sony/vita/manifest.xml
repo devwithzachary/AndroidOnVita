@@ -1,0 +1,4 @@
+<manifest version="1.0" type="device" target-level="4">
+    <!-- Minimal Android 10 (API 29) HIDL VINTF manifest skeleton -->
+    <!-- HAL entries will be populated in Phases 2-3 -->
+</manifest>

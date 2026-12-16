@@ -1,0 +1,164 @@
+#!/bin/sh
+# AndroidOnVita Stage-1 Initramfs Bootstrapper
+# Mounts ux0:android/*.img loopbacks and switch_roots into Android /system/bin/init,
+# or drops to a diagnostic BusyBox shell with hardware readiness checks when no image is staged.
+
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+mkdir -p /dev/pts /run /tmp /mnt/vita /newroot
+mount -t devpts devpts /dev/pts
+mount -t tmpfs tmpfs /run
+mount -t tmpfs tmpfs /tmp
+
+# Redirect primary console output cleanly
+exec >/dev/tty0 2>&1
+
+echo "=== AndroidOnVita Stage-1 Bootstrapper ==="
+
+# Detect PS Vita hardware model from Device Tree
+VITA_MODEL="unknown"
+if [ -r /proc/device-tree/compatible ]; then
+    COMPAT=$(tr '\0' ' ' < /proc/device-tree/compatible)
+    case "${COMPAT}" in
+        *vita1000*|*vita-1000*) VITA_MODEL="vita1000" ;;
+        *vita2000*|*vita-2000*) VITA_MODEL="vita2000" ;;
+        *pstv*)                 VITA_MODEL="pstv" ;;
+    esac
+fi
+echo "Hardware model: ${VITA_MODEL}"
+
+# Wait up to 5 seconds for SD2Vita (mmcblk1p1) or internal eMMC (mmcblk0p*)
+VITA_MNT_DEV=""
+TRIES=0
+while [ "${TRIES}" -lt 25 ]; do
+    for dev in /dev/mmcblk1p1 /dev/mmcblk1 /dev/mmcblk0p12 /dev/mmcblk0p11; do
+        if [ -b "${dev}" ]; then
+            if mount -o rw,noatime "${dev}" /mnt/vita 2>/dev/null || \
+               mount -t exfat -o rw,noatime "${dev}" /mnt/vita 2>/dev/null || \
+               mount -t vfat -o rw,noatime "${dev}" /mnt/vita 2>/dev/null; then
+                if [ -d /mnt/vita/android ]; then
+                    VITA_MNT_DEV="${dev}"
+                    break 2
+                fi
+                umount /mnt/vita 2>/dev/null || true
+            fi
+        fi
+    done
+    TRIES=$((TRIES + 1))
+    usleep 200000 2>/dev/null || sleep 1
+done
+
+# Fallback: mount mmcblk1p1 even if android/ directory does not exist yet
+if [ -z "${VITA_MNT_DEV}" ] && [ -b /dev/mmcblk1p1 ]; then
+    if mount -o rw,noatime /dev/mmcblk1p1 /mnt/vita 2>/dev/null || \
+       mount -t exfat -o rw,noatime /dev/mmcblk1p1 /mnt/vita 2>/dev/null || \
+       mount -t vfat -o rw,noatime /dev/mmcblk1p1 /mnt/vita 2>/dev/null; then
+        VITA_MNT_DEV="/dev/mmcblk1p1"
+        mkdir -p /mnt/vita/android 2>/dev/null || true
+    fi
+fi
+
+# Dump Phase 1 hardware readiness report & dmesg to ux0:android/logs/boot_diag.log
+DIAG_LOG="/tmp/boot_diag.log"
+if [ -n "${VITA_MNT_DEV}" ] && mkdir -p /mnt/vita/android/logs 2>/dev/null; then
+    DIAG_LOG="/mnt/vita/android/logs/boot_diag.log"
+fi
+
+{
+    echo "=== AndroidOnVita Phase 1 Boot Diagnostics ==="
+    echo "Kernel: $(uname -a)"
+    echo "Cmdline: $(cat /proc/cmdline)"
+    echo "Model: ${VITA_MODEL}"
+    echo "Storage Mount: ${VITA_MNT_DEV:-none} -> /mnt/vita"
+
+    mkdir -p /dev/binderfs
+    if mount -t binder binder /dev/binderfs 2>/dev/null; then
+        echo "BinderFS: OK ($(ls /dev/binderfs 2>/dev/null | tr '\n' ' '))"
+        umount /dev/binderfs 2>/dev/null || true
+    else
+        echo "BinderFS: FAILED"
+    fi
+
+    if [ -e /dev/dri/card0 ]; then
+        echo "DRM/KMS: OK (/dev/dri/card0 present)"
+    else
+        echo "DRM/KMS: MISSING"
+    fi
+
+    if [ -d /sys/class/power_supply/vita-battery ]; then
+        CAP=$(cat /sys/class/power_supply/vita-battery/capacity 2>/dev/null || echo "?")
+        STAT=$(cat /sys/class/power_supply/vita-battery/status 2>/dev/null || echo "?")
+        echo "Battery: OK (capacity=${CAP}%, status=${STAT})"
+    else
+        echo "Battery: not present (normal on PSTV)"
+    fi
+
+    if [ -r /proc/asound/cards ]; then
+        echo "ALSA Cards:"
+        cat /proc/asound/cards
+    fi
+
+    echo "Memory:"
+    free -m
+    echo "=== dmesg ==="
+    dmesg
+} > "${DIAG_LOG}" 2>&1
+
+echo "Diagnostics saved to: ${DIAG_LOG}"
+
+# Check for Android system.img and recovery flag
+if [ -f /mnt/vita/android/system.img ] && [ ! -f /mnt/vita/android/recovery.flag ]; then
+    echo "Found /mnt/vita/android/system.img, preparing Android root..."
+
+    # Ensure loop device nodes exist
+    i=0
+    while [ "$i" -lt 16 ]; do
+        [ -b "/dev/loop${i}" ] || mknod -m 660 "/dev/loop${i}" b 7 "${i}"
+        i=$((i + 1))
+    done
+
+    if ! mount -o ro,loop /mnt/vita/android/system.img /newroot; then
+        echo "ERROR: Failed to mount /mnt/vita/android/system.img"
+    else
+        if [ -f /mnt/vita/android/vendor.img ]; then
+            mkdir -p /newroot/vendor
+            mount -o ro,loop /mnt/vita/android/vendor.img /newroot/vendor || \
+                echo "WARN: Failed to mount vendor.img"
+        fi
+
+        if [ -f /mnt/vita/android/userdata.img ]; then
+            mkdir -p /newroot/data
+            mount -o rw,noatime,loop /mnt/vita/android/userdata.img /newroot/data || \
+                echo "WARN: Failed to mount userdata.img"
+        fi
+
+        if [ -f /mnt/vita/android/cache.img ]; then
+            mkdir -p /newroot/cache
+            mount -o rw,noatime,loop /mnt/vita/android/cache.img /newroot/cache || \
+                echo "WARN: Failed to mount cache.img"
+        fi
+
+        if [ -x /newroot/system/bin/init ]; then
+            echo "Handing off to Android /system/bin/init..."
+            sync
+            mount --move /dev /newroot/dev
+            mount --move /proc /newroot/proc
+            mount --move /sys /newroot/sys
+            exec switch_root /newroot /system/bin/init
+        else
+            echo "ERROR: /newroot/system/bin/init not found or not executable"
+        fi
+    fi
+else
+    echo "No /mnt/vita/android/system.img staged (or recovery.flag set)."
+fi
+
+echo ""
+echo "Dropping to Stage-1 BusyBox diagnostic shell."
+echo "Run 'cat ${DIAG_LOG} | tail -n 40' to inspect boot status."
+echo "Run 'sync && reboot -f' to reboot."
+sync
+exec /bin/sh

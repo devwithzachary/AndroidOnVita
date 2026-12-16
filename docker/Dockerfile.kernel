@@ -1,0 +1,51 @@
+FROM --platform=linux/amd64 ubuntu:22.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV FORCE_UNSAFE_CONFIGURE=1
+
+# Install host compilation tools, ARMv7 cross-compilers, and filesystem image utilities
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    git \
+    bc \
+    bison \
+    flex \
+    libssl-dev \
+    libncurses5-dev \
+    rsync \
+    cpio \
+    unzip \
+    zip \
+    wget \
+    curl \
+    cmake \
+    python3 \
+    bzip2 \
+    xz-utils \
+    zstd \
+    lz4 \
+    libelf-dev \
+    pkg-config \
+    file \
+    ca-certificates \
+    gcc-arm-linux-gnueabihf \
+    g++-arm-linux-gnueabihf \
+    squashfs-tools \
+    erofs-utils \
+    e2fsprogs \
+    dosfstools \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install VitaSDK for baremetal loaders and AndroidOnVita.vpk
+ENV VITASDK=/usr/local/vitasdk
+RUN git clone https://github.com/vitasdk/vdpm /tmp/vdpm && \
+    cd /tmp/vdpm && \
+    ./bootstrap-vitasdk.sh --install-dir /usr/local/vitasdk && \
+    rm -rf /tmp/vdpm && \
+    yes | /usr/local/vitasdk/bin/vdpm taihen curl
+
+ENV PATH="${VITASDK}/bin:${PATH}"
+
+WORKDIR /build
+
+CMD ["/bin/bash"]

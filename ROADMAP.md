@@ -3,7 +3,7 @@
 This roadmap outlines the phased bring-up plan for running **Android 10 (API 29) Go Edition** on the PlayStation Vita 1000 (OLED), PlayStation Vita 2000 (Slim LCD), and PlayStation TV (VTE-1000 HDMI) using the Linux 6.12 kernel and clean-room hardware drivers from **[LinuxOnVita](https://github.com/devwithzachary/LinuxOnVita)**.
 
 > [!IMPORTANT]
-> **Current Gate (Phase 0):** Active Android implementation is paused until `LinuxOnVita v2.0.0` finishes native on-board audio (`WM1803E` + HDMI), Syscon battery fuel gauge telemetry, and `PM_SUSPEND_MEM` deep sleep.
+> **Current Status (Phase 1):** Active bring-up has started on top of the `LinuxOnVita` `2.0.0` branch (native on-board audio `WM1803E` + HDMI, Syscon battery fuel gauge, and `PM_SUSPEND_MEM` deep sleep).
 
 ---
 
@@ -24,8 +24,8 @@ flowchart LR
 
 | Phase | Status | Milestone Theme | Primary Deliverables |
 | :--- | :--- | :--- | :--- |
-| **Phase 0** | **In Progress (Upstream)** | **`LinuxOnVita v2.0.0` Hardware Completion** | Native `WM1803E` + HDMI audio (`snd-soc-vita`), Syscon battery fuel gauge (`power_supply`), `PM_SUSPEND_MEM` deep sleep, and remaining SGX543 3D GPU polish in `../vita-linux`. |
-| **Phase 1** | Planned | **Android Kernel Fragment & Headless Init Boot** | Enable `binderfs`, `sync_file`, `CONFIG_BPF_SYSCALL`, and cgroup tuning on the Linux 6.12 kernel; boot minimal Android 10 `init`, `adbd` over Wi-Fi, and `logcat` on physical Vita hardware. |
+| **Phase 0** | **Ready (2.0.0 Branch)** | **`LinuxOnVita v2.0.0` Hardware Completion** | Native `WM1803E` + HDMI audio (`snd-soc-vita`), Syscon battery fuel gauge (`power_supply`), `PM_SUSPEND_MEM` deep sleep, and remaining SGX543 3D GPU polish in `../vita-linux`. |
+| **Phase 1** | **In Progress** | **Android Kernel Fragment & Headless Init Boot** | Enable `binderfs`, `sync_file`, `CONFIG_BPF_SYSCALL`, and cgroup tuning on the Linux 6.12 kernel; boot minimal Android 10 `init`, `adbd` over Wi-Fi, and `logcat` on physical Vita hardware. |
 | **Phase 2** | Planned | **Display, Touch & SGX543 Graphics Stack** | Implement `gralloc` + `drm_hwcomposer` (HWC2) on `vita-drm` CDRAM GEM buffers; integrate clean-room `libEGL` + `libGLESv2` (`EGLImage` DMA-BUF import) for `SurfaceFlinger` and `HWUI` (`SkiaGL`). |
 | **Phase 3** | Planned | **Core Hardware HALs & Controls** | Wire up Marvell SD8787 Wi-Fi/Bluetooth HALs, TinyALSA audio HAL (`WM1803E` + 3.5mm jack sense + HDMI), Health/Battery HAL, Vita gamepad/touch `.kl`/`.idc` mapping, Slim LCD PWM backlight, and Power/Suspend HAL. |
 | **Phase 4** | Planned | **Android 10 Go Performance & De-Googled App Stack** | Tune `ro.config.low_ram=true`, LZ4 zRAM, `lmkd` thresholds, and CDRAM memory budgets; integrate **F-Droid** and **optional microG** (no GMS bloat); validate real-world app performance on physical hardware. |

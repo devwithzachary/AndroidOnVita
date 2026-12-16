@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+KERNEL_IMAGE="psvita-android-kernel"
+ANDROID_IMAGE="psvita-android-aosp"
+VITA_LINUX_DIR="${VITA_LINUX_DIR:-$(cd "${ROOT_DIR}/.." && pwd)/vita-linux}"
+
+mkdir -p "${ROOT_DIR}/output" "${ROOT_DIR}/sources" "${ROOT_DIR}/ccache"
+chmod +x "${ROOT_DIR}/docker/scripts/"*.sh 2>/dev/null || true
+
+usage() {
+    echo "Usage: $0 <command>"
+    echo ""
+    echo "Commands:"
+    echo "  image-kernel   - Build Docker image for kernel, initramfs & VPK (${KERNEL_IMAGE})"
+    echo "  image-android  - Build Docker image for LineageOS 17.1 (${ANDROID_IMAGE})"
+    echo "  image          - Build both Docker images"
+    echo "  initramfs      - Build Stage-1 BusyBox initramfs (output/rootfs.cpio.zst)"
+    echo "  kernel         - Build Linux 6.12 Android kernel + DTBs (output/ux0/android/)"
+    echo "  sync           - Sync LineageOS 17.1 source tree (sources/lineage/)"
+    echo "  android        - Build LineageOS 17.1 system.img and vendor.img"
+    echo "  shell-kernel   - Open an interactive shell in ${KERNEL_IMAGE}"
+    echo "  shell-android  - Open an interactive shell in ${ANDROID_IMAGE}"
+    echo "  clean          - Clean output artifacts"
+    exit 1
+}
+
+if [ $# -lt 1 ]; then
+    usage
+fi
+
+build_kernel_image() {
+    echo "=== Building Docker image: ${KERNEL_IMAGE} ==="
+    docker build --platform linux/amd64 -t "${KERNEL_IMAGE}" -f "${ROOT_DIR}/docker/Dockerfile.kernel" "${ROOT_DIR}"
+}
+
+build_android_image() {
+    echo "=== Building Docker image: ${ANDROID_IMAGE} ==="
+    docker build --platform linux/amd64 -t "${ANDROID_IMAGE}" -f "${ROOT_DIR}/docker/Dockerfile.android" "${ROOT_DIR}"
+}
+
+ensure_image() {
+    local img="$1"
+    if ! docker image inspect "${img}" >/dev/null 2>&1; then
+        if [ "${img}" = "${KERNEL_IMAGE}" ]; then
+            build_kernel_image
+        else
+            build_android_image
+        fi
+    fi
+}
+
+run_in_kernel_docker() {
+    ensure_image "${KERNEL_IMAGE}"
+    local tty_flags="-i"
+    if [ -t 0 ] && [ -t 1 ]; then
+        tty_flags="-it"
+    fi
+    local extra_mounts=()
+    if [ -d "${VITA_LINUX_DIR}" ]; then
+        extra_mounts+=(-v "${VITA_LINUX_DIR}:/vita-linux:ro")
+    fi
+    docker run --rm --platform linux/amd64 ${tty_flags} \
+        -v "${ROOT_DIR}:/build" \
+        "${extra_mounts[@]}" \
+        -w /build \
+        "${KERNEL_IMAGE}" \
+        "$@"
+}
+
+run_in_android_docker() {
+    ensure_image "${ANDROID_IMAGE}"
+    local tty_flags="-i"
+    if [ -t 0 ] && [ -t 1 ]; then
+        tty_flags="-it"
+    fi
+    mkdir -p "${ROOT_DIR}/sources/lineage/device/sony/vita"
+    docker run --rm --platform linux/amd64 ${tty_flags} \
+        -v "${ROOT_DIR}:/build" \
+        -v "${ROOT_DIR}/device/sony/vita:/build/sources/lineage/device/sony/vita" \
+        -w /build \
+        "${ANDROID_IMAGE}" \
+        "$@"
+}
+
+CMD="$1"
+shift
+
+case "${CMD}" in
+    image-kernel)
+        build_kernel_image
+        ;;
+    image-android)
+        build_android_image
+        ;;
+    image)
+        build_kernel_image
+        build_android_image
+        ;;
+    initramfs)
+        run_in_kernel_docker /build/docker/scripts/build_initramfs.sh
+        ;;
+    kernel)
+        run_in_kernel_docker /build/docker/scripts/build_kernel.sh
+        ;;
+    sync)
+        run_in_android_docker /build/docker/scripts/sync_lineage.sh
+        ;;
+    android)
+        run_in_android_docker /build/docker/scripts/build_android.sh
+        ;;
+    shell-kernel)
+        if [ $# -eq 0 ]; then
+            run_in_kernel_docker /bin/bash
+        else
+            run_in_kernel_docker /bin/bash "$@"
+        fi
+        ;;
+    shell-android)
+        if [ $# -eq 0 ]; then
+            run_in_android_docker /bin/bash
+        else
+            run_in_android_docker /bin/bash "$@"
+        fi
+        ;;
+    clean)
+        echo "Cleaning output..."
+        rm -rf "${ROOT_DIR}/output"
+        mkdir -p "${ROOT_DIR}/output"
+        echo "Done."
+        ;;
+    *)
+        usage
+        ;;
+esac

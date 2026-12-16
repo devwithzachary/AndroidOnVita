@@ -4,15 +4,15 @@
 [![Target](https://img.shields.io/badge/Android-10%20(Go%20Edition)-3DDC84.svg?logo=android&logoColor=white)](docs/ANDROID_TARGET_RESEARCH.md)
 [![Kernel](https://img.shields.io/badge/Kernel-Linux%206.12-orange.svg)](https://github.com/devwithzachary/LinuxOnVita)
 [![Architecture](https://img.shields.io/badge/Architecture-ARMv7--A%20(Cortex--A9)-green.svg)](https://developer.arm.com/Processors/Cortex-A9)
-[![Status](https://img.shields.io/badge/Status-Pre--Development%20(Blocked%20on%20LinuxOnVita%20v2.0.0)-yellow.svg)](ROADMAP.md)
+[![Status](https://img.shields.io/badge/Status-Phase%201%20--%20Active%20Bring--Up-blue.svg)](ROADMAP.md)
 [![Discord](https://img.shields.io/badge/Discord-Join%20Community-5865F2.svg?logo=discord&logoColor=white)](https://discord.gg/QdT9yCrKmV)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 
 A dedicated port of **Android 10 (Go Edition)** for hacked PlayStation Vita consoles ([HENlo](https://vita.hacks.guide/using-henlo) / HENkaku / Ensō 3.60 & 3.65) and PlayStation TV, powered by the **Linux 6.12 kernel and clean-room hardware drivers** developed in **[LinuxOnVita](https://github.com/devwithzachary/LinuxOnVita)**.
 
 > [!IMPORTANT]
-> **Project Status: Pre-Development / Planning**
-> Active Android OS development is **on hold until `LinuxOnVita v2.0.0` is complete**, which will deliver native on-board audio (`WM1803E` + PSTV HDMI), Syscon battery fuel gauge telemetry, and `PM_SUSPEND_MEM` deep sleep. In the meantime, this repository contains project governance, target version research, and the phased bring-up roadmap.
+> **Project Status: Phase 1 - Active Bring-Up**
+> `AndroidOnVita` is actively in Phase 1 bring-up on top of the `LinuxOnVita` `2.0.0` branch (native `WM1803E` + HDMI audio, Syscon battery fuel gauge, `PM_SUSPEND_MEM` deep sleep, and SGX543 3D GPU).
 
 ---
 

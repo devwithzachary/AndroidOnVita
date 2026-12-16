@@ -1,0 +1,11 @@
+# Device node permissions for PlayStation Vita hardware
+
+/dev/dri/*                0666   root       graphics
+/dev/snd/*                0660   system     audio
+/dev/binder               0666   root       root
+/dev/hwbinder             0666   root       root
+/dev/vndbinder            0666   root       root
+/dev/binderfs/*           0666   root       root
+/dev/input/*              0660   root       input
+/dev/uinput               0660   system     input
+/dev/i2c-1                0660   system     system
