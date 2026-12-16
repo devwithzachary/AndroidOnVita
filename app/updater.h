@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 /* Current application release version */
-#define CURRENT_APP_VERSION "v0.1.0-ALPHA1"
+#define CURRENT_APP_VERSION "v0.1.0-ALPHA2"
 
 /* GitHub Repository Release Endpoints */
 #define GITHUB_RELEASES_API "https://api.github.com/repos/devwithzachary/AndroidOnVita/releases/latest"

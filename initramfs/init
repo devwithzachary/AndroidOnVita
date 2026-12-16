@@ -13,8 +13,8 @@ mount -t devpts devpts /dev/pts
 mount -t tmpfs tmpfs /run
 mount -t tmpfs tmpfs /tmp
 
-# Redirect primary console output cleanly
-exec >/dev/tty0 2>&1
+# Redirect stdin, stdout, and stderr cleanly to primary console
+exec </dev/tty0 >/dev/tty0 2>&1
 
 echo "=== AndroidOnVita Stage-1 Bootstrapper ==="
 
@@ -29,36 +29,40 @@ if [ -r /proc/device-tree/compatible ]; then
     esac
 fi
 echo "Hardware model: ${VITA_MODEL}"
+echo "Waiting for SD2Vita / eMMC storage..."
 
-# Wait up to 5 seconds for SD2Vita (mmcblk1p1) or internal eMMC (mmcblk0p*)
+# Wait up to ~15 seconds for SD2Vita (mmcblk2p*/mmcblk1p*) or internal eMMC (mmcblk0p*)
 VITA_MNT_DEV=""
 TRIES=0
-while [ "${TRIES}" -lt 25 ]; do
-    for dev in /dev/mmcblk1p1 /dev/mmcblk1 /dev/mmcblk0p12 /dev/mmcblk0p11; do
-        if [ -b "${dev}" ]; then
-            if mount -o rw,noatime "${dev}" /mnt/vita 2>/dev/null || \
-               mount -t exfat -o rw,noatime "${dev}" /mnt/vita 2>/dev/null || \
-               mount -t vfat -o rw,noatime "${dev}" /mnt/vita 2>/dev/null; then
-                if [ -d /mnt/vita/android ]; then
-                    VITA_MNT_DEV="${dev}"
-                    break 2
-                fi
-                umount /mnt/vita 2>/dev/null || true
+while [ "${TRIES}" -lt 30 ]; do
+    for dev in /dev/mmcblk2p* /dev/mmcblk1p* /dev/mmcblk2 /dev/mmcblk1 /dev/mmcblk0p*; do
+        [ -b "${dev}" ] || continue
+        if mount -o rw,noatime "${dev}" /mnt/vita 2>/dev/null || \
+           mount -t exfat -o rw,noatime "${dev}" /mnt/vita 2>/dev/null || \
+           mount -t vfat -o rw,noatime "${dev}" /mnt/vita 2>/dev/null; then
+            if [ -d /mnt/vita/android ]; then
+                VITA_MNT_DEV="${dev}"
+                break 2
             fi
+            umount /mnt/vita 2>/dev/null || true
         fi
     done
     TRIES=$((TRIES + 1))
-    usleep 200000 2>/dev/null || sleep 1
+    usleep 500000 2>/dev/null || sleep 1
 done
 
-# Fallback: mount mmcblk1p1 even if android/ directory does not exist yet
-if [ -z "${VITA_MNT_DEV}" ] && [ -b /dev/mmcblk1p1 ]; then
-    if mount -o rw,noatime /dev/mmcblk1p1 /mnt/vita 2>/dev/null || \
-       mount -t exfat -o rw,noatime /dev/mmcblk1p1 /mnt/vita 2>/dev/null || \
-       mount -t vfat -o rw,noatime /dev/mmcblk1p1 /mnt/vita 2>/dev/null; then
-        VITA_MNT_DEV="/dev/mmcblk1p1"
-        mkdir -p /mnt/vita/android 2>/dev/null || true
-    fi
+# Fallback: mount first available SD card partition even if android/ directory does not exist yet
+if [ -z "${VITA_MNT_DEV}" ]; then
+    for dev in /dev/mmcblk2p1 /dev/mmcblk1p1 /dev/mmcblk2 /dev/mmcblk1; do
+        [ -b "${dev}" ] || continue
+        if mount -o rw,noatime "${dev}" /mnt/vita 2>/dev/null || \
+           mount -t exfat -o rw,noatime "${dev}" /mnt/vita 2>/dev/null || \
+           mount -t vfat -o rw,noatime "${dev}" /mnt/vita 2>/dev/null; then
+            VITA_MNT_DEV="${dev}"
+            mkdir -p /mnt/vita/android 2>/dev/null || true
+            break
+        fi
+    done
 fi
 
 # Dump Phase 1 hardware readiness report & dmesg to ux0:android/logs/boot_diag.log
@@ -67,6 +71,7 @@ if [ -n "${VITA_MNT_DEV}" ] && mkdir -p /mnt/vita/android/logs 2>/dev/null; then
     DIAG_LOG="/mnt/vita/android/logs/boot_diag.log"
 fi
 
+SUMMARY_FILE="/tmp/boot_summary.txt"
 {
     echo "=== AndroidOnVita Phase 1 Boot Diagnostics ==="
     echo "Kernel: $(uname -a)"
@@ -96,6 +101,11 @@ fi
         echo "Battery: not present (normal on PSTV)"
     fi
 
+    if [ -d /sys/class/power_supply/vita-usb ]; then
+        USB_ON=$(cat /sys/class/power_supply/vita-usb/online 2>/dev/null || echo "?")
+        echo "USB Power: online=${USB_ON}"
+    fi
+
     if [ -r /proc/asound/cards ]; then
         echo "ALSA Cards:"
         cat /proc/asound/cards
@@ -103,9 +113,15 @@ fi
 
     echo "Memory:"
     free -m
+} > "${SUMMARY_FILE}" 2>&1
+
+cat "${SUMMARY_FILE}"
+{
+    cat "${SUMMARY_FILE}"
     echo "=== dmesg ==="
     dmesg
 } > "${DIAG_LOG}" 2>&1
+sync
 
 echo "Diagnostics saved to: ${DIAG_LOG}"
 
@@ -161,4 +177,9 @@ echo "Dropping to Stage-1 BusyBox diagnostic shell."
 echo "Run 'cat ${DIAG_LOG} | tail -n 40' to inspect boot status."
 echo "Run 'sync && reboot -f' to reboot."
 sync
-exec /bin/sh
+
+# Never allow PID 1 to exit (prevents kernel panic)
+while true; do
+    setsid cttyhack /bin/sh </dev/tty0 >/dev/tty0 2>&1 || /bin/sh </dev/tty0 >/dev/tty0 2>&1
+    sleep 1
+done

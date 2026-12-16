@@ -7,30 +7,30 @@
 #define MD3_RGBA(r, g, b, a) \
     (((uint32_t)(a) << 24) | ((uint32_t)(b) << 16) | ((uint32_t)(g) << 8) | (uint32_t)(r))
 
-/* Dark Theme Color Roles ("Vita Cobalt", seed #2F7CF6) */
-#define MD3_DARK_SURFACE                   MD3_RGBA(14, 17, 23, 255)    /* #0E1117 */
-#define MD3_DARK_SURFACE_DIM               MD3_RGBA(10, 13, 18, 255)    /* #0A0D12 */
-#define MD3_DARK_SURFACE_BRIGHT            MD3_RGBA(52, 59, 75, 255)    /* #343B4B */
-#define MD3_DARK_SURFACE_CONTAINER_LOWEST  MD3_RGBA(9, 12, 17, 255)     /* #090C11 */
-#define MD3_DARK_SURFACE_CONTAINER_LOW     MD3_RGBA(21, 26, 35, 255)    /* #151A23 */
-#define MD3_DARK_SURFACE_CONTAINER         MD3_RGBA(26, 32, 43, 255)    /* #1A202B */
-#define MD3_DARK_SURFACE_CONTAINER_HIGH    MD3_RGBA(34, 42, 56, 255)    /* #222A38 */
-#define MD3_DARK_SURFACE_CONTAINER_HIGHEST MD3_RGBA(44, 53, 70, 255)    /* #2C3546 */
+/* Dark Theme Color Roles ("Android Emerald", seed #3DDC84) */
+#define MD3_DARK_SURFACE                   MD3_RGBA(14, 21, 17, 255)    /* #0E1511 */
+#define MD3_DARK_SURFACE_DIM               MD3_RGBA(10, 16, 12, 255)    /* #0A100C */
+#define MD3_DARK_SURFACE_BRIGHT            MD3_RGBA(51, 60, 54, 255)    /* #333C36 */
+#define MD3_DARK_SURFACE_CONTAINER_LOWEST  MD3_RGBA(9, 15, 11, 255)     /* #090F0B */
+#define MD3_DARK_SURFACE_CONTAINER_LOW     MD3_RGBA(20, 29, 23, 255)    /* #141D17 */
+#define MD3_DARK_SURFACE_CONTAINER         MD3_RGBA(25, 35, 29, 255)    /* #19231D */
+#define MD3_DARK_SURFACE_CONTAINER_HIGH    MD3_RGBA(34, 46, 39, 255)    /* #222E27 */
+#define MD3_DARK_SURFACE_CONTAINER_HIGHEST MD3_RGBA(44, 57, 49, 255)    /* #2C3931 */
 
-#define MD3_DARK_PRIMARY                   MD3_RGBA(168, 199, 250, 255) /* #A8C7FA */
-#define MD3_DARK_ON_PRIMARY                MD3_RGBA(0, 47, 108, 255)    /* #002F6C */
-#define MD3_DARK_PRIMARY_CONTAINER         MD3_RGBA(11, 71, 154, 255)   /* #0B479A */
-#define MD3_DARK_ON_PRIMARY_CONTAINER      MD3_RGBA(214, 227, 255, 255) /* #D6E3FF */
+#define MD3_DARK_PRIMARY                   MD3_RGBA(61, 220, 132, 255)  /* #3DDC84 */
+#define MD3_DARK_ON_PRIMARY                MD3_RGBA(0, 57, 28, 255)     /* #00391C */
+#define MD3_DARK_PRIMARY_CONTAINER         MD3_RGBA(0, 82, 43, 255)     /* #00522B */
+#define MD3_DARK_ON_PRIMARY_CONTAINER      MD3_RGBA(159, 248, 190, 255) /* #9FF8BE */
 
-#define MD3_DARK_SECONDARY                 MD3_RGBA(188, 199, 220, 255) /* #BCC7DC */
-#define MD3_DARK_ON_SECONDARY              MD3_RGBA(38, 49, 65, 255)    /* #263141 */
-#define MD3_DARK_SECONDARY_CONTAINER       MD3_RGBA(61, 71, 88, 255)    /* #3D4758 */
-#define MD3_DARK_ON_SECONDARY_CONTAINER    MD3_RGBA(216, 227, 248, 255) /* #D8E3F8 */
+#define MD3_DARK_SECONDARY                 MD3_RGBA(180, 204, 185, 255) /* #B4CCB9 */
+#define MD3_DARK_ON_SECONDARY              MD3_RGBA(32, 53, 39, 255)    /* #203527 */
+#define MD3_DARK_SECONDARY_CONTAINER       MD3_RGBA(54, 75, 61, 255)    /* #364B3D */
+#define MD3_DARK_ON_SECONDARY_CONTAINER    MD3_RGBA(208, 232, 213, 255) /* #D0E8D5 */
 
-#define MD3_DARK_TERTIARY                  MD3_RGBA(124, 217, 184, 255) /* #7CD9B8 */
-#define MD3_DARK_ON_TERTIARY               MD3_RGBA(0, 56, 40, 255)     /* #003828 */
-#define MD3_DARK_TERTIARY_CONTAINER        MD3_RGBA(0, 81, 59, 255)     /* #00513B */
-#define MD3_DARK_ON_TERTIARY_CONTAINER     MD3_RGBA(153, 246, 212, 255) /* #99F6D4 */
+#define MD3_DARK_TERTIARY                  MD3_RGBA(136, 209, 230, 255) /* #88D1E6 */
+#define MD3_DARK_ON_TERTIARY               MD3_RGBA(0, 54, 66, 255)     /* #003642 */
+#define MD3_DARK_TERTIARY_CONTAINER        MD3_RGBA(0, 78, 95, 255)     /* #004E5F */
+#define MD3_DARK_ON_TERTIARY_CONTAINER     MD3_RGBA(184, 234, 250, 255) /* #B8EAFA */
 
 #define MD3_DARK_ERROR                     MD3_RGBA(255, 180, 171, 255) /* #FFB4AB */
 #define MD3_DARK_ON_ERROR                  MD3_RGBA(105, 0, 5, 255)      /* #690005 */
@@ -42,36 +42,36 @@
 #define MD3_DARK_WARNING_CONTAINER         MD3_RGBA(95, 65, 0, 255)     /* #5F4100 */
 #define MD3_DARK_ON_WARNING_CONTAINER      MD3_RGBA(255, 222, 168, 255) /* #FFDEA8 */
 
-#define MD3_DARK_ON_SURFACE                MD3_RGBA(226, 232, 240, 255) /* #E2E8F0 */
-#define MD3_DARK_ON_SURFACE_VARIANT        MD3_RGBA(185, 195, 211, 255) /* #B9C3D3 */
-#define MD3_DARK_OUTLINE                   MD3_RGBA(132, 144, 164, 255) /* #8490A4 */
-#define MD3_DARK_OUTLINE_VARIANT           MD3_RGBA(57, 66, 84, 255)    /* #394254 */
+#define MD3_DARK_ON_SURFACE                MD3_RGBA(224, 233, 226, 255) /* #E0E9E2 */
+#define MD3_DARK_ON_SURFACE_VARIANT        MD3_RGBA(183, 197, 186, 255) /* #B7C5BA */
+#define MD3_DARK_OUTLINE                   MD3_RGBA(130, 145, 134, 255) /* #829186 */
+#define MD3_DARK_OUTLINE_VARIANT           MD3_RGBA(58, 71, 62, 255)    /* #3A473E */
 #define MD3_DARK_SCRIM                     MD3_RGBA(0, 0, 0, 160)       /* #000000 @ 63% */
 
 /* Light Theme Color Roles (for shared reference) */
-#define MD3_LIGHT_SURFACE                   MD3_RGBA(248, 249, 255, 255) /* #F8F9FF */
-#define MD3_LIGHT_SURFACE_DIM               MD3_RGBA(216, 220, 230, 255) /* #D8DCE6 */
-#define MD3_LIGHT_SURFACE_BRIGHT            MD3_RGBA(248, 249, 255, 255) /* #F8F9FF */
+#define MD3_LIGHT_SURFACE                   MD3_RGBA(245, 251, 246, 255) /* #F5FBF6 */
+#define MD3_LIGHT_SURFACE_DIM               MD3_RGBA(214, 222, 216, 255) /* #D6DED8 */
+#define MD3_LIGHT_SURFACE_BRIGHT            MD3_RGBA(245, 251, 246, 255) /* #F5FBF6 */
 #define MD3_LIGHT_SURFACE_CONTAINER_LOWEST  MD3_RGBA(255, 255, 255, 255) /* #FFFFFF */
-#define MD3_LIGHT_SURFACE_CONTAINER_LOW     MD3_RGBA(241, 244, 251, 255) /* #F1F4FB */
-#define MD3_LIGHT_SURFACE_CONTAINER         MD3_RGBA(235, 238, 246, 255) /* #EBEEF6 */
-#define MD3_LIGHT_SURFACE_CONTAINER_HIGH    MD3_RGBA(229, 233, 241, 255) /* #E5E9F1 */
-#define MD3_LIGHT_SURFACE_CONTAINER_HIGHEST MD3_RGBA(223, 227, 236, 255) /* #DFE3EC */
+#define MD3_LIGHT_SURFACE_CONTAINER_LOW     MD3_RGBA(239, 245, 240, 255) /* #EFF5F0 */
+#define MD3_LIGHT_SURFACE_CONTAINER         MD3_RGBA(233, 240, 234, 255) /* #E9F0EA */
+#define MD3_LIGHT_SURFACE_CONTAINER_HIGH    MD3_RGBA(227, 234, 228, 255) /* #E3EAE4 */
+#define MD3_LIGHT_SURFACE_CONTAINER_HIGHEST MD3_RGBA(221, 228, 222, 255) /* #DDE4DE */
 
-#define MD3_LIGHT_PRIMARY                   MD3_RGBA(26, 95, 209, 255)   /* #1A5FD1 */
+#define MD3_LIGHT_PRIMARY                   MD3_RGBA(0, 109, 59, 255)    /* #006D3B */
 #define MD3_LIGHT_ON_PRIMARY                MD3_RGBA(255, 255, 255, 255) /* #FFFFFF */
-#define MD3_LIGHT_PRIMARY_CONTAINER         MD3_RGBA(214, 227, 255, 255) /* #D6E3FF */
-#define MD3_LIGHT_ON_PRIMARY_CONTAINER      MD3_RGBA(0, 27, 63, 255)     /* #001B3F */
+#define MD3_LIGHT_PRIMARY_CONTAINER         MD3_RGBA(159, 248, 190, 255) /* #9FF8BE */
+#define MD3_LIGHT_ON_PRIMARY_CONTAINER      MD3_RGBA(0, 33, 14, 255)     /* #00210E */
 
-#define MD3_LIGHT_SECONDARY                 MD3_RGBA(84, 95, 113, 255)   /* #545F71 */
+#define MD3_LIGHT_SECONDARY                 MD3_RGBA(78, 99, 85, 255)    /* #4E6355 */
 #define MD3_LIGHT_ON_SECONDARY              MD3_RGBA(255, 255, 255, 255) /* #FFFFFF */
-#define MD3_LIGHT_SECONDARY_CONTAINER       MD3_RGBA(216, 227, 248, 255) /* #D8E3F8 */
-#define MD3_LIGHT_ON_SECONDARY_CONTAINER    MD3_RGBA(17, 28, 43, 255)    /* #111C2B */
+#define MD3_LIGHT_SECONDARY_CONTAINER       MD3_RGBA(208, 232, 213, 255) /* #D0E8D5 */
+#define MD3_LIGHT_ON_SECONDARY_CONTAINER    MD3_RGBA(12, 31, 19, 255)    /* #0C1F13 */
 
-#define MD3_LIGHT_TERTIARY                  MD3_RGBA(0, 107, 80, 255)    /* #006B50 */
+#define MD3_LIGHT_TERTIARY                  MD3_RGBA(16, 102, 124, 255)  /* #10667C */
 #define MD3_LIGHT_ON_TERTIARY               MD3_RGBA(255, 255, 255, 255) /* #FFFFFF */
-#define MD3_LIGHT_TERTIARY_CONTAINER        MD3_RGBA(153, 246, 212, 255) /* #99F6D4 */
-#define MD3_LIGHT_ON_TERTIARY_CONTAINER     MD3_RGBA(0, 33, 22, 255)     /* #002116 */
+#define MD3_LIGHT_TERTIARY_CONTAINER        MD3_RGBA(184, 234, 250, 255) /* #B8EAFA */
+#define MD3_LIGHT_ON_TERTIARY_CONTAINER     MD3_RGBA(0, 31, 40, 255)     /* #001F28 */
 
 #define MD3_LIGHT_ERROR                     MD3_RGBA(186, 26, 26, 255)   /* #BA1A1A */
 #define MD3_LIGHT_ON_ERROR                  MD3_RGBA(255, 255, 255, 255) /* #FFFFFF */
@@ -83,10 +83,10 @@
 #define MD3_LIGHT_WARNING_CONTAINER         MD3_RGBA(255, 222, 168, 255) /* #FFDEA8 */
 #define MD3_LIGHT_ON_WARNING_CONTAINER      MD3_RGBA(39, 25, 0, 255)     /* #271900 */
 
-#define MD3_LIGHT_ON_SURFACE                MD3_RGBA(24, 28, 34, 255)    /* #181C22 */
-#define MD3_LIGHT_ON_SURFACE_VARIANT        MD3_RGBA(67, 74, 87, 255)    /* #434A57 */
-#define MD3_LIGHT_OUTLINE                   MD3_RGBA(115, 122, 136, 255) /* #737A88 */
-#define MD3_LIGHT_OUTLINE_VARIANT           MD3_RGBA(195, 201, 214, 255) /* #C3C9D6 */
+#define MD3_LIGHT_ON_SURFACE                MD3_RGBA(23, 29, 25, 255)    /* #171D19 */
+#define MD3_LIGHT_ON_SURFACE_VARIANT        MD3_RGBA(64, 73, 67, 255)    /* #404943 */
+#define MD3_LIGHT_OUTLINE                   MD3_RGBA(112, 121, 114, 255) /* #707972 */
+#define MD3_LIGHT_OUTLINE_VARIANT           MD3_RGBA(192, 201, 194, 255) /* #C0C9C2 */
 #define MD3_LIGHT_SCRIM                     MD3_RGBA(0, 0, 0, 128)       /* #000000 @ 50% */
 
 /* Shape Radius Scale (pixels) */

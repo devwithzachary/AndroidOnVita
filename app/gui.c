@@ -615,14 +615,14 @@ void gui_draw_md3_button(const GuiRect *r, const char *title, const char *subtex
     case MD3_BTN_FILLED_PRIMARY:
         bg = MD3_DARK_PRIMARY;
         fg = MD3_DARK_ON_PRIMARY;
-        sub_fg = MD3_RGBA(0, 47, 108, 210);
-        key_bg = MD3_RGBA(0, 47, 108, 45);
+        sub_fg = MD3_RGBA(0, 57, 28, 210);
+        key_bg = MD3_RGBA(0, 57, 28, 45);
         key_fg = MD3_DARK_ON_PRIMARY;
         break;
     case MD3_BTN_FILLED_TERTIARY:
         bg = MD3_DARK_TERTIARY_CONTAINER;
         fg = MD3_DARK_ON_TERTIARY_CONTAINER;
-        sub_fg = MD3_RGBA(153, 246, 212, 210);
+        sub_fg = MD3_RGBA(184, 234, 250, 210);
         key_bg = MD3_DARK_TERTIARY;
         key_fg = MD3_DARK_ON_TERTIARY;
         break;
@@ -764,7 +764,7 @@ void gui_draw_md3_stepper(int y, const char *const *labels, int count, int activ
             draw_aa_segment(cx - 4, cy + 0, cx - 1, cy + 4, 1.3f, MD3_DARK_ON_TERTIARY);
             draw_aa_segment(cx - 1, cy + 4, cx + 5, cy - 4, 1.3f, MD3_DARK_ON_TERTIARY);
         } else if (s == active_step) {
-            gui_draw_circle(cx, cy, 15, MD3_RGBA(168, 199, 250, 70));
+            gui_draw_circle(cx, cy, 15, MD3_RGBA(61, 220, 132, 70));
             gui_draw_circle(cx, cy, 12, MD3_DARK_PRIMARY);
             char num_buf[16];
             snprintf(num_buf, sizeof(num_buf), "%d", s + 1);
