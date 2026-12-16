@@ -18,6 +18,7 @@ usage() {
     echo "  image          - Build both Docker images"
     echo "  initramfs      - Build Stage-1 BusyBox initramfs (output/rootfs.cpio.zst)"
     echo "  kernel         - Build Linux 6.12 Android kernel + DTBs (output/ux0/android/)"
+    echo "  loaders        - Build VitaSDK baremetal loaders and AndroidOnVita.vpk"
     echo "  sync           - Sync LineageOS 17.1 source tree (sources/lineage/)"
     echo "  android        - Build LineageOS 17.1 system.img and vendor.img"
     echo "  shell-kernel   - Open an interactive shell in ${KERNEL_IMAGE}"
@@ -75,10 +76,20 @@ run_in_android_docker() {
     if [ -t 0 ] && [ -t 1 ]; then
         tty_flags="-it"
     fi
-    mkdir -p "${ROOT_DIR}/sources/lineage/device/sony/vita"
+    local bind_device="${1:-yes}"
+    shift
+    mkdir -p "${ROOT_DIR}/.docker-home"
+    local extra_mounts=()
+    if [ "${bind_device}" = "yes" ]; then
+        mkdir -p "${ROOT_DIR}/sources/lineage/device/sony/vita"
+        extra_mounts+=(-v "${ROOT_DIR}/device/sony/vita:/build/sources/lineage/device/sony/vita")
+    fi
     docker run --rm --platform linux/amd64 ${tty_flags} \
+        -u "$(id -u):$(id -g)" \
+        -e HOME=/build/.docker-home \
+        -e USER=builder \
         -v "${ROOT_DIR}:/build" \
-        -v "${ROOT_DIR}/device/sony/vita:/build/sources/lineage/device/sony/vita" \
+        "${extra_mounts[@]}" \
         -w /build \
         "${ANDROID_IMAGE}" \
         "$@"
@@ -104,11 +115,14 @@ case "${CMD}" in
     kernel)
         run_in_kernel_docker /build/docker/scripts/build_kernel.sh
         ;;
+    loaders)
+        run_in_kernel_docker /build/docker/scripts/build_loaders.sh
+        ;;
     sync)
-        run_in_android_docker /build/docker/scripts/sync_lineage.sh
+        run_in_android_docker no /build/docker/scripts/sync_lineage.sh
         ;;
     android)
-        run_in_android_docker /build/docker/scripts/build_android.sh
+        run_in_android_docker yes /build/docker/scripts/build_android.sh
         ;;
     shell-kernel)
         if [ $# -eq 0 ]; then
@@ -119,9 +133,9 @@ case "${CMD}" in
         ;;
     shell-android)
         if [ $# -eq 0 ]; then
-            run_in_android_docker /bin/bash
+            run_in_android_docker yes /bin/bash
         else
-            run_in_android_docker /bin/bash "$@"
+            run_in_android_docker yes /bin/bash "$@"
         fi
         ;;
     clean)

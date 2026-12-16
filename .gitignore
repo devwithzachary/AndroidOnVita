@@ -17,6 +17,7 @@ output/*
 !output/.gitkeep
 out/
 ccache/
+.docker-home/
 
 # Temporary build directories & files
 .tmp*
