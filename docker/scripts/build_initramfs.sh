@@ -32,11 +32,33 @@ if [ ! -f "_install/bin/busybox" ]; then
     make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- install
 fi
 
+E2FS_SRC="${SRC_DIR}/lineage/external/e2fsprogs"
+E2FS_BUILD="${SRC_DIR}/e2fsprogs-build"
+if [ ! -f "${E2FS_BUILD}/misc/mke2fs" ] || [ ! -f "${E2FS_BUILD}/e2fsck/e2fsck" ]; then
+    echo "Compiling static ARMv7 mke2fs and e2fsck..."
+    mkdir -p "${E2FS_BUILD}"
+    cd "${E2FS_BUILD}"
+    CC=arm-linux-gnueabihf-gcc LDFLAGS="-static" "${E2FS_SRC}/configure" \
+        --host=arm-linux-gnueabihf \
+        --disable-nls --disable-uuidd --disable-fsck --disable-defrag \
+        --disable-fuse2fs --disable-elf-shlibs --disable-debugfs \
+        --disable-resizer --disable-imager --disable-testio-debug
+    make -j"$(nproc)" libs
+    make -C lib/ext2fs hashmap.o
+    arm-linux-gnueabihf-ar r lib/libext2fs.a lib/ext2fs/hashmap.o
+    make -j"$(nproc)" -C misc mke2fs mke2fs.conf
+    make -j"$(nproc)" -C e2fsck e2fsck
+fi
+
 echo "Staging Stage-1 initramfs..."
 rm -rf "${STAGE_DIR}"
-mkdir -p "${STAGE_DIR}"/{bin,sbin,usr/bin,usr/sbin,proc,sys,dev,mnt/vita,newroot,run,tmp,lib/firmware/mrvl}
+mkdir -p "${STAGE_DIR}"/{bin,sbin,etc,usr/bin,usr/sbin,proc,sys,dev,mnt/vita,newroot,run,tmp,lib/firmware/mrvl}
 cp -a "${BUSYBOX_DIR}/_install/"* "${STAGE_DIR}/"
 rm -f "${STAGE_DIR}/linuxrc"
+arm-linux-gnueabihf-strip -o "${STAGE_DIR}/sbin/mke2fs" "${E2FS_BUILD}/misc/mke2fs"
+arm-linux-gnueabihf-strip -o "${STAGE_DIR}/sbin/e2fsck" "${E2FS_BUILD}/e2fsck/e2fsck"
+chmod 755 "${STAGE_DIR}/sbin/mke2fs" "${STAGE_DIR}/sbin/e2fsck"
+cp "${E2FS_BUILD}/misc/mke2fs.conf" "${STAGE_DIR}/etc/mke2fs.conf"
 
 cp "${BUILD_DIR}/initramfs/init" "${STAGE_DIR}/init"
 chmod +x "${STAGE_DIR}/init"

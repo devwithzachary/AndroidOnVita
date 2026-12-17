@@ -113,11 +113,11 @@ fi
 
 for dts in "${DTS_BASE}/vita1000.dts" "${DTS_BASE}/pstv.dts"; do
     if [ -f "${dts}" ]; then
-        sed -i 's|bootargs = ".*";|bootargs = "androidboot.hardware=vita androidboot.selinux=permissive console=ttyS0,115200 console=tty0";|' "${dts}"
+        sed -i 's|bootargs = ".*";|bootargs = "androidboot.hardware=vita androidboot.selinux=permissive printk.devkmsg=on loglevel=3 vt.global_cursor_default=0 console=ttyS0,115200 console=tty0";|' "${dts}"
     fi
 done
 if [ -f "${DTS_BASE}/vita2000.dts" ]; then
-    sed -i 's|bootargs = ".*";|bootargs = "androidboot.hardware=vita androidboot.selinux=permissive console=tty0";|' "${DTS_BASE}/vita2000.dts"
+    sed -i 's|bootargs = ".*";|bootargs = "androidboot.hardware=vita androidboot.selinux=permissive printk.devkmsg=on loglevel=3 vt.global_cursor_default=0 console=tty0";|' "${DTS_BASE}/vita2000.dts"
 fi
 
 echo "Compiling zImage and Device Tree blobs..."

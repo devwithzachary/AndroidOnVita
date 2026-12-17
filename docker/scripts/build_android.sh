@@ -14,6 +14,8 @@ fi
 
 mkdir -p "${BUILD_DIR}/ccache" "${ANDROID_OUT}"
 
+export LC_ALL=C
+export _JAVA_OPTIONS="-Xmx4g"
 export USE_CCACHE=1
 export CCACHE_EXEC=/usr/bin/ccache
 export CCACHE_DIR="${BUILD_DIR}/ccache"
@@ -23,18 +25,19 @@ cd "${LINEAGE_DIR}"
 set +u
 source build/envsetup.sh
 lunch lineage_vita-userdebug
-set -u
 
 echo "Building systemimage and vendorimage..."
 mka systemimage vendorimage
+set -u
 
 PRODUCT_OUT="${LINEAGE_DIR}/out/target/product/vita"
 for img in system.img vendor.img; do
-    if [ -f "${PRODUCT_OUT}/${img}" ]; then
-        echo "Compressing ${img} to SquashFS/EROFS or staging..."
-        cp "${PRODUCT_OUT}/${img}" "${ANDROID_OUT}/${img}"
-        sha256sum "${ANDROID_OUT}/${img}" > "${ANDROID_OUT}/${img}.sha256"
+    if [ ! -f "${PRODUCT_OUT}/${img}" ]; then
+        echo "ERROR: Expected ${PRODUCT_OUT}/${img} was not produced!"
+        exit 1
     fi
+    cp "${PRODUCT_OUT}/${img}" "${ANDROID_OUT}/${img}"
+    sha256sum "${ANDROID_OUT}/${img}" > "${ANDROID_OUT}/${img}.sha256"
 done
 
 ls -lh "${ANDROID_OUT}"

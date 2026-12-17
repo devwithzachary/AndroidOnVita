@@ -17,7 +17,7 @@ cd "${LINEAGE_DIR}"
 
 if [ ! -d ".repo" ]; then
     echo "Initializing LineageOS 17.1 repo..."
-    repo init -u https://github.com/LineageOS/android.git -b lineage-17.1 --depth=1 --no-clone-bundle </dev/null
+    repo init -u https://github.com/LineageOS/android.git -b lineage-17.1 --depth=1 --no-clone-bundle --git-lfs </dev/null
 fi
 
 if [ -f "${MANIFEST_SRC}" ]; then

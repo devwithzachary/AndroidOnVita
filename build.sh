@@ -79,7 +79,10 @@ run_in_android_docker() {
     local bind_device="${1:-yes}"
     shift
     mkdir -p "${ROOT_DIR}/.docker-home"
-    local extra_mounts=()
+    if [ ! -f "${ROOT_DIR}/.docker-home/passwd" ]; then
+        printf "root:x:0:0:root:/root:/bin/bash\nbuilder:x:%s:%s:builder:/build/.docker-home:/bin/bash\n" "$(id -u)" "$(id -g)" > "${ROOT_DIR}/.docker-home/passwd"
+    fi
+    local extra_mounts=(-v "${ROOT_DIR}/.docker-home/passwd:/etc/passwd:ro")
     if [ "${bind_device}" = "yes" ]; then
         mkdir -p "${ROOT_DIR}/sources/lineage/device/sony/vita"
         extra_mounts+=(-v "${ROOT_DIR}/device/sony/vita:/build/sources/lineage/device/sony/vita")

@@ -145,25 +145,87 @@ if [ -f /mnt/vita/android/system.img ] && [ ! -f /mnt/vita/android/recovery.flag
                 echo "WARN: Failed to mount vendor.img"
         fi
 
+        if [ ! -f /mnt/vita/android/userdata.img ] || [ ! -f /mnt/vita/android/.userdata_ext4 ]; then
+            echo "Creating 512 MB journaled ext4 userdata.img..."
+            rm -f /mnt/vita/android/userdata.img
+            dd if=/dev/zero of=/mnt/vita/android/userdata.img bs=1M count=512 2>/dev/null
+            /sbin/mke2fs -t ext4 -j -F -O ^metadata_csum -L userdata /mnt/vita/android/userdata.img >/dev/null 2>&1 || \
+                echo "WARN: mke2fs userdata.img failed"
+            touch /mnt/vita/android/.userdata_ext4
+            sync
+        else
+            echo "Checking userdata.img (ext4)..."
+            /sbin/e2fsck -p /mnt/vita/android/userdata.img >/dev/null 2>&1
+            if [ "$?" -ge 4 ]; then
+                /sbin/e2fsck -y /mnt/vita/android/userdata.img >/dev/null 2>&1 || true
+            fi
+        fi
+
         if [ -f /mnt/vita/android/userdata.img ]; then
             mkdir -p /newroot/data
-            mount -o rw,noatime,loop /mnt/vita/android/userdata.img /newroot/data || \
+            mount -t ext4 -o rw,noatime,barrier=1,data=ordered,loop /mnt/vita/android/userdata.img /newroot/data || \
                 echo "WARN: Failed to mount userdata.img"
         fi
 
+        if [ ! -f /mnt/vita/android/cache.img ] || [ ! -f /mnt/vita/android/.cache_ext4 ]; then
+            echo "Creating 64 MB journaled ext4 cache.img..."
+            rm -f /mnt/vita/android/cache.img
+            dd if=/dev/zero of=/mnt/vita/android/cache.img bs=1M count=64 2>/dev/null
+            /sbin/mke2fs -t ext4 -j -F -O ^metadata_csum -L cache /mnt/vita/android/cache.img >/dev/null 2>&1 || \
+                echo "WARN: mke2fs cache.img failed"
+            touch /mnt/vita/android/.cache_ext4
+            sync
+        else
+            /sbin/e2fsck -p /mnt/vita/android/cache.img >/dev/null 2>&1
+            if [ "$?" -ge 4 ]; then
+                /sbin/e2fsck -y /mnt/vita/android/cache.img >/dev/null 2>&1 || true
+            fi
+        fi
+
         if [ -f /mnt/vita/android/cache.img ]; then
-            mkdir -p /newroot/cache
-            mount -o rw,noatime,loop /mnt/vita/android/cache.img /newroot/cache || \
+            mkdir -p /newroot/data/cache
+            mount -t ext4 -o rw,noatime,barrier=1,data=ordered,loop /mnt/vita/android/cache.img /newroot/data/cache || \
                 echo "WARN: Failed to mount cache.img"
         fi
 
         if [ -x /newroot/system/bin/init ]; then
-            echo "Handing off to Android /system/bin/init..."
+            echo "Preparing Android 10 FirstStage mounts..."
+            mkdir -p /dev/socket
+            [ -c /dev/null ] || mknod -m 666 /dev/null c 1 3
+            [ -c /dev/kmsg ] || mknod -m 600 /dev/kmsg c 1 11
+            [ -c /dev/kmsg_debug ] || mknod -m 600 /dev/kmsg_debug c 1 11
+            [ -c /dev/random ] || mknod -m 666 /dev/random c 1 8
+            [ -c /dev/urandom ] || mknod -m 666 /dev/urandom c 1 9
+            [ -c /dev/ptmx ] || mknod -m 666 /dev/ptmx c 5 2
+
+            mkdir -p /sys/fs/selinux
+            mount -t selinuxfs selinuxfs /sys/fs/selinux 2>/dev/null || true
+
+            mkdir -p /newroot/mnt /newroot/apex /newroot/debug_ramdisk
+            mount -t tmpfs tmpfs /newroot/mnt 2>/dev/null || true
+            mount -t tmpfs tmpfs /newroot/apex 2>/dev/null || true
+            mount -t tmpfs tmpfs /newroot/debug_ramdisk 2>/dev/null || true
+
+            chmod 0440 /proc/cmdline 2>/dev/null || true
+            mount -o remount,hidepid=2,gid=3009 /proc 2>/dev/null || true
+
+            if [ -d /mnt/vita/android/logs ] && [ -c /dev/kmsg ]; then
+                cat /dev/kmsg > /mnt/vita/android/logs/android_kmsg.log 2>/dev/null &
+            fi
+
+            echo "Handing off to Android /system/bin/init selinux_setup..."
             sync
+            if [ -d /newroot/vita_storage ]; then
+                mount --move /mnt/vita /newroot/vita_storage 2>/dev/null || true
+            fi
             mount --move /dev /newroot/dev
             mount --move /proc /newroot/proc
             mount --move /sys /newroot/sys
-            exec switch_root /newroot /system/bin/init
+            export INIT_STARTED_AT=1000
+            export PATH=/sbin:/system/sbin:/system/bin:/system/xbin:/odm/bin:/vendor/bin:/vendor/xbin
+            echo 3 > /proc/sys/kernel/printk 2>/dev/null || true
+            echo 0 > /sys/class/graphics/fbcon/cursor_blink 2>/dev/null || true
+            exec switch_root /newroot /system/bin/init selinux_setup
         else
             echo "ERROR: /newroot/system/bin/init not found or not executable"
         fi

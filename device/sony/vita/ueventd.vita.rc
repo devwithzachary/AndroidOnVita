@@ -1,5 +1,7 @@
 # Device node permissions for PlayStation Vita hardware
 
+/dev/fb0                  0666   root       graphics
+/dev/graphics/fb0         0666   root       graphics
 /dev/dri/*                0666   root       graphics
 /dev/snd/*                0660   system     audio
 /dev/binder               0666   root       root

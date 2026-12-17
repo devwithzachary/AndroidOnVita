@@ -1,0 +1,29 @@
+# PlayStation Vita physical controls (PlayStation Vita Buttons (Syscon))
+
+# System and Navigation
+key 316   HOME
+key 314   BACK
+key 315   BUTTON_START
+key 115   VOLUME_UP
+key 114   VOLUME_DOWN
+key 116   POWER
+
+# D-Pad
+key 544   DPAD_UP
+key 545   DPAD_DOWN
+key 546   DPAD_LEFT
+key 547   DPAD_RIGHT
+
+# Face and Shoulder Buttons (Cross=A, Circle=B, Square=X, Triangle=Y)
+key 304   BUTTON_A
+key 305   BUTTON_B
+key 307   BUTTON_X
+key 308   BUTTON_Y
+key 310   BUTTON_L1
+key 311   BUTTON_R1
+
+# Dual Analog Sticks (range 0..255, deadzone flat 16)
+axis 0x00 X flat 16
+axis 0x01 Y flat 16
+axis 0x03 Z flat 16
+axis 0x04 RZ flat 16
