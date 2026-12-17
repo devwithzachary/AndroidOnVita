@@ -45,3 +45,8 @@ USE_XML_AUDIO_POLICY_CONF := 1
 
 # SELinux (permissive during Phases 1-3 bring-up)
 BOARD_SEPOLICY_DIRS += $(LOCAL_PATH)/sepolicy
+
+# Wi-Fi (Marvell 88W8787 mwifiex nl80211 + HIDL wpa_supplicant)
+WPA_SUPPLICANT_VERSION := VER_0_8_X
+BOARD_WPA_SUPPLICANT_DRIVER := NL80211
+BOARD_HOSTAPD_DRIVER := NL80211

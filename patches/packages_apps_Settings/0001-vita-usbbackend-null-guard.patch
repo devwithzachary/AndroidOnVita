@@ -1,0 +1,43 @@
+diff --git a/src/com/android/settings/connecteddevice/usb/UsbBackend.java b/src/com/android/settings/connecteddevice/usb/UsbBackend.java
+index 4f43d20..66b1bce 100644
+--- a/src/com/android/settings/connecteddevice/usb/UsbBackend.java
++++ b/src/com/android/settings/connecteddevice/usb/UsbBackend.java
+@@ -80,19 +80,24 @@ public class UsbBackend {
+     }
+ 
+     public long getCurrentFunctions() {
+-        return mUsbManager.getCurrentFunctions();
++        return mUsbManager != null ? mUsbManager.getCurrentFunctions() : UsbManager.FUNCTION_NONE;
+     }
+ 
+     public void setCurrentFunctions(long functions) {
+-        mUsbManager.setCurrentFunctions(functions);
++        if (mUsbManager != null) {
++            mUsbManager.setCurrentFunctions(functions);
++        }
+     }
+ 
+     public long getDefaultUsbFunctions() {
+-        return mUsbManager.getScreenUnlockedFunctions();
++        return mUsbManager != null
++                ? mUsbManager.getScreenUnlockedFunctions() : UsbManager.FUNCTION_NONE;
+     }
+ 
+     public void setDefaultUsbFunctions(long functions) {
+-        mUsbManager.setScreenUnlockedFunctions(functions);
++        if (mUsbManager != null) {
++            mUsbManager.setScreenUnlockedFunctions(functions);
++        }
+     }
+ 
+     public boolean areFunctionsSupported(long functions) {
+@@ -234,6 +239,9 @@ public class UsbBackend {
+     private void updatePorts() {
+         mPort = null;
+         mPortStatus = null;
++        if (mUsbManager == null) {
++            return;
++        }
+         List<UsbPort> ports = mUsbManager.getPorts();
+         // For now look for a connected port, in the future we should identify port in the
+         // notification and pick based on that.

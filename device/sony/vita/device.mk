@@ -2,6 +2,8 @@
 
 LOCAL_PATH := device/sony/vita
 
+DEVICE_PACKAGE_OVERLAYS += $(LOCAL_PATH)/overlay
+
 # Required so libcutils ashmem-dev.cpp uses Linux 6.12 memfd_create()
 PRODUCT_SHIPPING_API_LEVEL := 29
 
@@ -9,26 +11,40 @@ PRODUCT_SHIPPING_API_LEVEL := 29
 PRODUCT_PROPERTY_OVERRIDES += \
     sys.use_memfd=1 \
     ro.config.low_ram=true \
+    ro.config.avoid_gfx_accel=true \
     ro.config.per_app_memcg=false \
     ro.lmk.use_minfree_levels=true \
     ro.lmk.medium=700 \
+    ro.sys.fw.bg_apps_limit=4 \
     dalvik.vm.madvise-random=true \
+    dalvik.vm.heapstartsize=4m \
+    dalvik.vm.heapgrowthlimit=64m \
+    dalvik.vm.heapsize=128m \
     ro.radio.noril=yes \
     ro.sf.lcd_density=160 \
-    ro.hardware.egl=swiftshader \
+    ro.hardware.egl=vita \
+    ro.vita.hwui.software=true \
+    ro.hw_timeout_multiplier=2 \
     ro.opengles.version=131072 \
+    ro.surface_flinger.use_color_management=false \
     debug.sf.nobootanimation=1 \
+    wifi.interface=mlan0 \
     service.adb.tcp.port=5555 \
     persist.adb.tcp.port=5555 \
     ro.adb.secure=0 \
     persist.sys.usb.config=adb
 
-# Stage 2a Graphics (SwiftShader + gralloc.default + HIDL graphics HALs)
+# Stage 2a/2b Graphics (SGX543 EGL/GLES + hwcomposer.vita + SwiftShader fallback)
 PRODUCT_PACKAGES += \
+    libvita_gles_core \
+    libEGL_vita \
+    libGLESv1_CM_vita \
+    libGLESv2_vita \
     libEGL_swiftshader \
     libGLESv1_CM_swiftshader \
     libGLESv2_swiftshader \
     gralloc.default \
+    hwcomposer.vita \
     android.hardware.graphics.allocator@2.0-impl \
     android.hardware.graphics.allocator@2.0-service \
     android.hardware.graphics.mapper@2.1-impl \
@@ -68,13 +84,18 @@ PRODUCT_COPY_FILES += \
 PRODUCT_PACKAGES += \
     wpa_supplicant
 
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/wifi/wpa_supplicant.conf:$(TARGET_COPY_OUT_VENDOR)/etc/wifi/wpa_supplicant.conf \
+    $(LOCAL_PATH)/wifi/wpa_supplicant_overlay.conf:$(TARGET_COPY_OUT_VENDOR)/etc/wifi/wpa_supplicant_overlay.conf
+
 # Init, fstab, ueventd, keylayout, and touchscreen IDC
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/init.vita.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.vita.rc \
     $(LOCAL_PATH)/fstab.vita:$(TARGET_COPY_OUT_VENDOR)/etc/fstab.vita \
     $(LOCAL_PATH)/ueventd.vita.rc:$(TARGET_COPY_OUT_VENDOR)/ueventd.rc \
     $(LOCAL_PATH)/keylayout/PlayStation_Vita_Buttons__Syscon_.kl:$(TARGET_COPY_OUT_VENDOR)/usr/keylayout/PlayStation_Vita_Buttons__Syscon_.kl \
-    $(LOCAL_PATH)/idc/PlayStation_Vita_Touchscreen__Syscon_.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/PlayStation_Vita_Touchscreen__Syscon_.idc
+    $(LOCAL_PATH)/idc/PlayStation_Vita_Touchscreen__Syscon_.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/PlayStation_Vita_Touchscreen__Syscon_.idc \
+    $(LOCAL_PATH)/firmware/mrvl/sd8787_uapsta.bin:$(TARGET_COPY_OUT_VENDOR)/firmware/mrvl/sd8787_uapsta.bin
 
 # Handheld / Wi-Fi tablet hardware feature declarations (no telephony)
 # Bluetooth XMLs are deferred until Phase 3 brings up the Bluetooth HCI HAL.

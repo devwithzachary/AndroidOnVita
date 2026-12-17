@@ -21,6 +21,14 @@ export CCACHE_EXEC=/usr/bin/ccache
 export CCACHE_DIR="${BUILD_DIR}/ccache"
 ccache -M 50G || true
 
+# Ensure Marvell 88W8787 firmware is staged for vendorimage (gitignored *.bin)
+FW_SRC="${BUILD_DIR}/output/initramfs-stage/lib/firmware/mrvl/sd8787_uapsta.bin"
+FW_DST="${BUILD_DIR}/device/sony/vita/firmware/mrvl/sd8787_uapsta.bin"
+if [ ! -f "${FW_DST}" ] && [ -f "${FW_SRC}" ]; then
+    mkdir -p "$(dirname "${FW_DST}")"
+    cp "${FW_SRC}" "${FW_DST}"
+fi
+
 cd "${LINEAGE_DIR}"
 set +u
 source build/envsetup.sh

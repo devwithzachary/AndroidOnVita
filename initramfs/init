@@ -16,6 +16,15 @@ mount -t tmpfs tmpfs /tmp
 # Redirect stdin, stdout, and stderr cleanly to primary console
 exec </dev/tty0 >/dev/tty0 2>&1
 
+# Silence noisy console printk/cursor and launch animated MD3 boot splash
+echo 3 > /proc/sys/kernel/printk 2>/dev/null || true
+echo 0 > /sys/class/graphics/fbcon/cursor_blink 2>/dev/null || true
+printf 'Waiting for SD2Vita storage...\n' > /dev/vita-splash.msg
+chmod 666 /dev/vita-splash.msg 2>/dev/null || true
+if [ -x /sbin/vita-android-splash ]; then
+    /sbin/vita-android-splash </dev/null >/dev/null 2>&1 &
+fi
+
 echo "=== AndroidOnVita Stage-1 Bootstrapper ==="
 
 # Detect PS Vita hardware model from Device Tree
@@ -128,6 +137,7 @@ echo "Diagnostics saved to: ${DIAG_LOG}"
 # Check for Android system.img and recovery flag
 if [ -f /mnt/vita/android/system.img ] && [ ! -f /mnt/vita/android/recovery.flag ]; then
     echo "Found /mnt/vita/android/system.img, preparing Android root..."
+    printf 'Mounting Android images...\n' > /dev/vita-splash.msg
 
     # Ensure loop device nodes exist
     i=0
@@ -146,6 +156,7 @@ if [ -f /mnt/vita/android/system.img ] && [ ! -f /mnt/vita/android/recovery.flag
         fi
 
         if [ ! -f /mnt/vita/android/userdata.img ] || [ ! -f /mnt/vita/android/.userdata_ext4 ]; then
+            printf 'Preparing Android data storage...\n' > /dev/vita-splash.msg
             echo "Creating 512 MB journaled ext4 userdata.img..."
             rm -f /mnt/vita/android/userdata.img
             dd if=/dev/zero of=/mnt/vita/android/userdata.img bs=1M count=512 2>/dev/null
@@ -154,6 +165,7 @@ if [ -f /mnt/vita/android/system.img ] && [ ! -f /mnt/vita/android/recovery.flag
             touch /mnt/vita/android/.userdata_ext4
             sync
         else
+            printf 'Preparing Android data storage...\n' > /dev/vita-splash.msg
             echo "Checking userdata.img (ext4)..."
             /sbin/e2fsck -p /mnt/vita/android/userdata.img >/dev/null 2>&1
             if [ "$?" -ge 4 ]; then
@@ -214,6 +226,7 @@ if [ -f /mnt/vita/android/system.img ] && [ ! -f /mnt/vita/android/recovery.flag
             fi
 
             echo "Handing off to Android /system/bin/init selinux_setup..."
+            printf 'Starting Android init...\n' > /dev/vita-splash.msg
             sync
             if [ -d /newroot/vita_storage ]; then
                 mount --move /mnt/vita /newroot/vita_storage 2>/dev/null || true
@@ -233,6 +246,10 @@ if [ -f /mnt/vita/android/system.img ] && [ ! -f /mnt/vita/android/recovery.flag
 else
     echo "No /mnt/vita/android/system.img staged (or recovery.flag set)."
 fi
+
+printf 'EXIT\n' > /dev/vita-splash.msg
+usleep 150000 2>/dev/null || sleep 1
+echo 6 > /proc/sys/kernel/printk 2>/dev/null || true
 
 echo ""
 echo "Dropping to Stage-1 BusyBox diagnostic shell."

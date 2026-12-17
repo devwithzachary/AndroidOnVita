@@ -50,11 +50,20 @@ if [ ! -f "${E2FS_BUILD}/misc/mke2fs" ] || [ ! -f "${E2FS_BUILD}/e2fsck/e2fsck" 
     make -j"$(nproc)" -C e2fsck e2fsck
 fi
 
+echo "Compiling static ARMv7 vita-android-splash..."
+arm-linux-gnueabihf-gcc -O2 -static \
+    -I"${BUILD_DIR}/app" -I"${BUILD_DIR}/design" \
+    "${BUILD_DIR}/tools/vita-splash/vita-android-splash.c" \
+    "${BUILD_DIR}/app/md3_fonts.c" \
+    -lm -o "${E2FS_BUILD}/vita-android-splash"
+
 echo "Staging Stage-1 initramfs..."
 rm -rf "${STAGE_DIR}"
 mkdir -p "${STAGE_DIR}"/{bin,sbin,etc,usr/bin,usr/sbin,proc,sys,dev,mnt/vita,newroot,run,tmp,lib/firmware/mrvl}
 cp -a "${BUSYBOX_DIR}/_install/"* "${STAGE_DIR}/"
 rm -f "${STAGE_DIR}/linuxrc"
+arm-linux-gnueabihf-strip -o "${STAGE_DIR}/sbin/vita-android-splash" "${E2FS_BUILD}/vita-android-splash"
+chmod 755 "${STAGE_DIR}/sbin/vita-android-splash"
 arm-linux-gnueabihf-strip -o "${STAGE_DIR}/sbin/mke2fs" "${E2FS_BUILD}/misc/mke2fs"
 arm-linux-gnueabihf-strip -o "${STAGE_DIR}/sbin/e2fsck" "${E2FS_BUILD}/e2fsck/e2fsck"
 chmod 755 "${STAGE_DIR}/sbin/mke2fs" "${STAGE_DIR}/sbin/e2fsck"
