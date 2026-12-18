@@ -195,13 +195,19 @@ if [ -f /mnt/vita/android/system.img ] && [ ! -f /mnt/vita/android/recovery.flag
         fi
 
         if [ -f /mnt/vita/android/cache.img ]; then
-            mkdir -p /newroot/data/cache
-            mount -t ext4 -o rw,noatime,barrier=1,data=ordered,loop /mnt/vita/android/cache.img /newroot/data/cache || \
-                echo "WARN: Failed to mount cache.img"
+            if [ -x /newroot/init ]; then
+                mkdir -p /newroot/cache
+                mount -t ext4 -o rw,noatime,barrier=1,data=ordered,loop /mnt/vita/android/cache.img /newroot/cache || \
+                    echo "WARN: Failed to mount cache.img"
+            else
+                mkdir -p /newroot/data/cache
+                mount -t ext4 -o rw,noatime,barrier=1,data=ordered,loop /mnt/vita/android/cache.img /newroot/data/cache || \
+                    echo "WARN: Failed to mount cache.img"
+            fi
         fi
 
-        if [ -x /newroot/system/bin/init ]; then
-            echo "Preparing Android 10 FirstStage mounts..."
+        if [ -x /newroot/init ] || [ -x /newroot/system/bin/init ]; then
+            echo "Preparing Android init mounts..."
             mkdir -p /dev/socket
             [ -c /dev/null ] || mknod -m 666 /dev/null c 1 3
             [ -c /dev/kmsg ] || mknod -m 600 /dev/kmsg c 1 11
@@ -225,7 +231,7 @@ if [ -f /mnt/vita/android/system.img ] && [ ! -f /mnt/vita/android/recovery.flag
                 cat /dev/kmsg > /mnt/vita/android/logs/android_kmsg.log 2>/dev/null &
             fi
 
-            echo "Handing off to Android /system/bin/init selinux_setup..."
+            echo "Handing off to Android init..."
             printf 'Starting Android init...\n' > /dev/vita-splash.msg
             sync
             if [ -d /newroot/vita_storage ]; then
@@ -238,9 +244,13 @@ if [ -f /mnt/vita/android/system.img ] && [ ! -f /mnt/vita/android/recovery.flag
             export PATH=/sbin:/system/sbin:/system/bin:/system/xbin:/odm/bin:/vendor/bin:/vendor/xbin
             echo 3 > /proc/sys/kernel/printk 2>/dev/null || true
             echo 0 > /sys/class/graphics/fbcon/cursor_blink 2>/dev/null || true
-            exec switch_root /newroot /system/bin/init selinux_setup
+            if [ -x /newroot/init ]; then
+                exec switch_root /newroot /init
+            else
+                exec switch_root /newroot /system/bin/init selinux_setup
+            fi
         else
-            echo "ERROR: /newroot/system/bin/init not found or not executable"
+            echo "ERROR: Android init not found or not executable"
         fi
     fi
 else

@@ -1,0 +1,69 @@
+diff --git a/modules/gralloc/framebuffer.cpp b/modules/gralloc/framebuffer.cpp
+index c171711..39f03f4 100644
+--- a/modules/gralloc/framebuffer.cpp
++++ b/modules/gralloc/framebuffer.cpp
+@@ -106,7 +106,21 @@ static int fb_post(struct framebuffer_device_t* dev, buffer_handle_t buffer)
+                 0, 0, m->info.xres, m->info.yres,
+                 &buffer_vaddr);
+ 
+-        memcpy(fb_vaddr, buffer_vaddr, m->finfo.line_length * m->info.yres);
++        const size_t total_bytes = m->finfo.line_length * m->info.yres;
++        if (m->info.bits_per_pixel == 32 &&
++                m->info.red.offset == 16 && m->info.blue.offset == 0) {
++            const uint32_t* src = reinterpret_cast<const uint32_t*>(buffer_vaddr);
++            uint32_t* dst = reinterpret_cast<uint32_t*>(fb_vaddr);
++            const size_t pixel_count = total_bytes / sizeof(uint32_t);
++            for (size_t i = 0; i < pixel_count; ++i) {
++                uint32_t px = src[i];
++                dst[i] = (px & 0xFF00FF00u) |
++                         ((px & 0x00FF0000u) >> 16) |
++                         ((px & 0x000000FFu) << 16);
++            }
++        } else {
++            memcpy(fb_vaddr, buffer_vaddr, total_bytes);
++        }
+         
+         m->base.unlock(&m->base, buffer); 
+         m->base.unlock(&m->base, m->framebuffer); 
+diff --git a/modules/gralloc/gralloc.cpp b/modules/gralloc/gralloc.cpp
+index 07bbfba..52e1d66 100644
+--- a/modules/gralloc/gralloc.cpp
++++ b/modules/gralloc/gralloc.cpp
+@@ -245,6 +245,13 @@ static int gralloc_alloc(alloc_device_t* dev,
+         return err;
+     }
+ 
++    private_handle_t* hnd = reinterpret_cast<private_handle_t*>(
++            const_cast<native_handle_t*>(*pHandle));
++    hnd->width = width;
++    hnd->height = height;
++    hnd->stride = stride;
++    hnd->format = format;
++
+     *pStride = stride;
+     return 0;
+ }
+diff --git a/modules/gralloc/gralloc_priv.h b/modules/gralloc/gralloc_priv.h
+index 2cd1007..bebafe6 100644
+--- a/modules/gralloc/gralloc_priv.h
++++ b/modules/gralloc/gralloc_priv.h
+@@ -77,6 +77,10 @@ struct private_handle_t {
+     // FIXME: the attributes below should be out-of-line
+     uint64_t base __attribute__((aligned(8)));
+     int     pid;
++    int     width;
++    int     height;
++    int     stride;
++    int     format;
+ 
+ #ifdef __cplusplus
+     static inline int sNumInts() {
+@@ -87,7 +91,7 @@ struct private_handle_t {
+ 
+     private_handle_t(int fd, int size, int flags) :
+         fd(fd), magic(sMagic), flags(flags), size(size), offset(0),
+-        base(0), pid(getpid())
++        base(0), pid(getpid()), width(0), height(0), stride(0), format(0)
+     {
+         version = sizeof(native_handle);
+         numInts = sNumInts();

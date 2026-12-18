@@ -1,0 +1,58 @@
+FROM --platform=linux/amd64 ubuntu:20.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV LANG=en_US.UTF-8
+ENV LC_ALL=en_US.UTF-8
+
+# Install pinned LineageOS 17.1 / Android 10 build dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    bc \
+    bison \
+    build-essential \
+    ca-certificates \
+    ccache \
+    curl \
+    erofs-utils \
+    flex \
+    g++-multilib \
+    gcc-multilib \
+    git \
+    git-lfs \
+    gnupg \
+    gperf \
+    imagemagick \
+    lib32ncurses5-dev \
+    lib32readline-dev \
+    lib32z1-dev \
+    liblz4-tool \
+    libncurses5 \
+    libncurses5-dev \
+    libsdl1.2-dev \
+    libssl-dev \
+    libxml2 \
+    libxml2-utils \
+    locales \
+    lzop \
+    openjdk-8-jdk \
+    pngcrush \
+    python2 \
+    python-is-python3 \
+    python3 \
+    rsync \
+    schedtool \
+    squashfs-tools \
+    unzip \
+    xsltproc \
+    zip \
+    zlib1g-dev \
+    zstd \
+    && locale-gen en_US.UTF-8 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Google repo tool
+RUN curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o /usr/local/bin/repo && \
+    chmod a+x /usr/local/bin/repo
+
+WORKDIR /build
+
+CMD ["/bin/bash"]

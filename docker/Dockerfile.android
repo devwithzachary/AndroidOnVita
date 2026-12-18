@@ -4,7 +4,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 ENV LANG=en_US.UTF-8
 ENV LC_ALL=en_US.UTF-8
 
-# Install pinned LineageOS 17.1 / Android 10 build dependencies
+# Install pinned LineageOS 15.1 / Android 8.1 build dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
     bc \
     bison \
@@ -36,7 +36,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     openjdk-8-jdk \
     pngcrush \
     python2 \
-    python-is-python3 \
+    python-is-python2 \
     python3 \
     rsync \
     schedtool \
@@ -48,6 +48,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     zstd \
     && locale-gen en_US.UTF-8 \
     && rm -rf /var/lib/apt/lists/*
+
+# Allow TLSv1/TLSv1.1 for OpenJDK 8 if Jack server is invoked on Android 8.1
+RUN sed -i 's/TLSv1, TLSv1.1, //g' /etc/java-8-openjdk/security/java.security || true
 
 # Install Google repo tool
 RUN curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o /usr/local/bin/repo && \

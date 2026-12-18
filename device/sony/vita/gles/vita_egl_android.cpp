@@ -108,6 +108,7 @@ struct VitaEglSurface {
     void* bo_map = nullptr;
     uint32_t hw_fmt = VITA_PTLA_FMT_ARGB8888;
     bool is_dram = false;
+    EGLint swap_behavior = EGL_BUFFER_PRESERVED;
 };
 
 struct VitaEglContext {
@@ -250,7 +251,8 @@ static bool configMatches(const VitaEglConfig& c, const EGLint* attrib_list) {
                 if ((val & ~(EGL_OPENGL_ES_BIT | EGL_OPENGL_ES2_BIT)) != 0) return false;
                 break;
             case EGL_SURFACE_TYPE:
-                if ((val & ~(EGL_WINDOW_BIT | EGL_PBUFFER_BIT | EGL_PIXMAP_BIT)) != 0) return false;
+                if ((val & ~(EGL_WINDOW_BIT | EGL_PBUFFER_BIT | EGL_PIXMAP_BIT |
+                             EGL_SWAP_BEHAVIOR_PRESERVED_BIT)) != 0) return false;
                 break;
             case EGL_NATIVE_VISUAL_ID:
                 if (c.native_visual_id != val) return false;
@@ -403,7 +405,10 @@ VITA_GL_EXPORT EGLBoolean eglGetConfigAttrib(EGLDisplay dpy, EGLConfig config,
         case EGL_NATIVE_VISUAL_ID: *value = c->native_visual_id; break;
         case EGL_NATIVE_VISUAL_TYPE: *value = 0; break;
         case EGL_NATIVE_RENDERABLE: *value = EGL_TRUE; break;
-        case EGL_SURFACE_TYPE: *value = EGL_WINDOW_BIT | EGL_PBUFFER_BIT | EGL_PIXMAP_BIT; break;
+        case EGL_SURFACE_TYPE:
+            *value = EGL_WINDOW_BIT | EGL_PBUFFER_BIT | EGL_PIXMAP_BIT |
+                     EGL_SWAP_BEHAVIOR_PRESERVED_BIT;
+            break;
         case EGL_RENDERABLE_TYPE: *value = EGL_OPENGL_ES2_BIT | EGL_OPENGL_ES_BIT; break;
         case EGL_CONFIG_CAVEAT: *value = EGL_NONE; break;
         case EGL_MAX_PBUFFER_WIDTH: *value = 2048; break;
@@ -519,7 +524,28 @@ VITA_GL_EXPORT EGLBoolean eglQuerySurface(EGLDisplay dpy, EGLSurface surface,
         case EGL_CONFIG_ID: *value = 1; break;
         case EGL_LARGEST_PBUFFER: *value = EGL_FALSE; break;
         case EGL_RENDER_BUFFER: *value = EGL_BACK_BUFFER; break;
+        case EGL_SWAP_BEHAVIOR: *value = s->swap_behavior; break;
+#ifdef EGL_BUFFER_AGE_EXT
+        case EGL_BUFFER_AGE_EXT: *value = 1; break;
+#endif
         default: *value = 0; break;
+    }
+    return setError(EGL_SUCCESS, EGL_TRUE);
+}
+
+VITA_GL_EXPORT EGLBoolean eglSurfaceAttrib(EGLDisplay dpy, EGLSurface surface,
+                                           EGLint attribute, EGLint value) {
+    if (dpy != reinterpret_cast<EGLDisplay>(&g_display) || !g_display.initialized) {
+        return setError(EGL_NOT_INITIALIZED, EGL_FALSE);
+    }
+    auto* s = reinterpret_cast<VitaEglSurface*>(surface);
+    if (!s) return setError(EGL_BAD_SURFACE, EGL_FALSE);
+
+    if (attribute == EGL_SWAP_BEHAVIOR) {
+        if (value != EGL_BUFFER_PRESERVED && value != EGL_BUFFER_DESTROYED) {
+            return setError(EGL_BAD_PARAMETER, EGL_FALSE);
+        }
+        s->swap_behavior = value;
     }
     return setError(EGL_SUCCESS, EGL_TRUE);
 }
@@ -583,6 +609,33 @@ VITA_GL_EXPORT EGLBoolean eglDestroyContext(EGLDisplay dpy, EGLContext ctx_in) {
     }
     delete ctx;
     return setError(EGL_SUCCESS, EGL_TRUE);
+}
+
+VITA_GL_EXPORT EGLBoolean eglQueryContext(EGLDisplay dpy, EGLContext ctx_in,
+                                           EGLint attribute, EGLint* value) {
+    if (dpy != reinterpret_cast<EGLDisplay>(&g_display) || !g_display.initialized) {
+        return setError(EGL_NOT_INITIALIZED, EGL_FALSE);
+    }
+    auto* ctx = reinterpret_cast<VitaEglContext*>(ctx_in);
+    if (!ctx) return setError(EGL_BAD_CONTEXT, EGL_FALSE);
+    if (!value) return setError(EGL_BAD_PARAMETER, EGL_FALSE);
+
+    switch (attribute) {
+        case EGL_CONFIG_ID: *value = 1; break;
+        case EGL_CONTEXT_CLIENT_TYPE: *value = EGL_OPENGL_ES_API; break;
+        case EGL_CONTEXT_CLIENT_VERSION: *value = 2; break;
+        case EGL_RENDER_BUFFER: *value = EGL_BACK_BUFFER; break;
+        default: return setError(EGL_BAD_ATTRIBUTE, EGL_FALSE);
+    }
+    return setError(EGL_SUCCESS, EGL_TRUE);
+}
+
+VITA_GL_EXPORT EGLBoolean eglReleaseThread(void) {
+    g_cur_ctx = nullptr;
+    g_cur_draw = nullptr;
+    g_cur_read = nullptr;
+    g_egl_error = EGL_SUCCESS;
+    return EGL_TRUE;
 }
 
 VITA_GL_EXPORT EGLBoolean eglMakeCurrent(EGLDisplay dpy, EGLSurface draw,
@@ -712,6 +765,17 @@ VITA_GL_EXPORT EGLBoolean eglSwapBuffersWithDamageKHR(EGLDisplay dpy, EGLSurface
     (void)rects;
     (void)n_rects;
     return eglSwapBuffers(dpy, surface);
+}
+
+VITA_GL_EXPORT EGLBoolean eglSetDamageRegionKHR(EGLDisplay dpy, EGLSurface surface,
+                                                EGLint* rects, EGLint n_rects) {
+    (void)rects;
+    (void)n_rects;
+    if (dpy != reinterpret_cast<EGLDisplay>(&g_display) || !g_display.initialized) {
+        return setError(EGL_NOT_INITIALIZED, EGL_FALSE);
+    }
+    if (!surface) return setError(EGL_BAD_SURFACE, EGL_FALSE);
+    return setError(EGL_SUCCESS, EGL_TRUE);
 }
 
 VITA_GL_EXPORT EGLBoolean eglSwapInterval(EGLDisplay dpy, EGLint interval) {
@@ -952,6 +1016,8 @@ VITA_GL_EXPORT __eglMustCastToProperFunctionPointerType eglGetProcAddress(const 
         return reinterpret_cast<__eglMustCastToProperFunctionPointerType>(eglDupNativeFenceFDANDROID);
     if (strcmp(procname, "eglSwapBuffersWithDamageKHR") == 0)
         return reinterpret_cast<__eglMustCastToProperFunctionPointerType>(eglSwapBuffersWithDamageKHR);
+    if (strcmp(procname, "eglSetDamageRegionKHR") == 0)
+        return reinterpret_cast<__eglMustCastToProperFunctionPointerType>(eglSetDamageRegionKHR);
     if (strcmp(procname, "eglPresentationTimeANDROID") == 0)
         return reinterpret_cast<__eglMustCastToProperFunctionPointerType>(eglPresentationTimeANDROID);
 

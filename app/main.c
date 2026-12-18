@@ -708,7 +708,7 @@ static int run_install_wizard(int is_first_run, int start_step) {
         GuiRect r_left = {24, 136, 444, 300};
         gui_draw_md3_card(&r_left, MD3_RADIUS_LG, MD3_DARK_SURFACE_CONTAINER, MD3_DARK_OUTLINE_VARIANT, 1);
         gui_draw_md3_text(44, 154, is_first_run ? "Welcome to AndroidOnVita" : "Guided Setup Wizard", MD3_DARK_ON_SURFACE, MD3_FONT_TITLE_MD);
-        gui_draw_md3_text(44, 186, "This setup copies the Android 10 kernel, calibrated", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_BODY_MD);
+        gui_draw_md3_text(44, 186, "This setup copies the Android 8.1 kernel, calibrated", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_BODY_MD);
         gui_draw_md3_text(44, 208, "device trees, and baremetal bootloader to storage.", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_BODY_MD);
 
         GuiRect r_note = {44, 244, 404, 84};
@@ -825,7 +825,7 @@ static int run_install_wizard(int is_first_run, int start_step) {
                           MD3_RGBA(0, 0, 0, 0), 0);
         if (is_mnt) {
           gui_draw_md3_text(594, 334, "Storage Recommendation", MD3_DARK_PRIMARY, MD3_FONT_LABEL_LG);
-          gui_draw_md3_text(594, 358, "ux0: (SD2Vita) is best for Android 10 Go.", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
+          gui_draw_md3_text(594, 358, "ux0: (SD2Vita) is best for Android 8.1 Go.", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
           gui_draw_md3_text(594, 378, "Existing wpa_supplicant.conf is kept.", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
         } else {
           gui_draw_md3_text(594, 334, "Drive Not Mounted", MD3_DARK_ON_WARNING_CONTAINER, MD3_FONT_LABEL_LG);
@@ -881,12 +881,12 @@ static int run_install_wizard(int is_first_run, int start_step) {
                           MD3_DARK_ON_SURFACE, MD3_FONT_BODY_MD);
 
         gui_draw_rect(44, 354, 872, 1, MD3_DARK_OUTLINE_VARIANT);
-        gui_draw_md3_text(44, 368, "Press X (Boot Android Now) to launch Android 10 immediately, or O to open the launcher dashboard.", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_BODY_MD);
+        gui_draw_md3_text(44, 368, "Press X (Boot Android Now) to launch Android 8.1 immediately, or O to open the launcher dashboard.", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_BODY_MD);
         gui_draw_md3_text(44, 392, "To return to VitaOS later, run reboot or power off from Android.", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_BODY_MD);
 
         gui_draw_md3_button(&r_prev, "Back to Launcher", "Open dashboard", "O", MD3_BTN_TONAL, 0);
         if (ready) {
-          gui_draw_md3_button(&r_next, "Boot Android Now", "Launch Android 10", "X", MD3_BTN_FILLED_PRIMARY, 0);
+          gui_draw_md3_button(&r_next, "Boot Android Now", "Launch Android 8.1", "X", MD3_BTN_FILLED_PRIMARY, 0);
         } else {
           gui_draw_md3_button(&r_next, "Retry Install", "Choose another drive", "X", MD3_BTN_FILLED_WARNING, 0);
         }
@@ -1237,7 +1237,7 @@ static void boot_linux(const char *mount, int debug_mode) {
   debug_log_printf(COLOR_CYAN,
                    "========================================================\n");
   debug_log_printf(COLOR_CYAN,
-                   " PlayStation Vita Android 10 Bootstrapper\n");
+                   " PlayStation Vita Android 8.1 Bootstrapper\n");
   debug_log_printf(COLOR_CYAN,
                    "========================================================\n\n");
   debug_log_printf(COLOR_WHITE, " Target Storage Mount: %s\n", mount);
@@ -1507,7 +1507,7 @@ static int prompt_boot_update_dialog(const char *mount, const char *installed_ve
     gui_draw_md3_text(172, 238, l2, MD3_DARK_TERTIARY, MD3_FONT_MONO_SM);
 
     gui_draw_md3_text(172, 272, "Updating refreshes zImage, device trees, and baremetal loaders.", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_BODY_MD);
-    gui_draw_md3_text(172, 296, "Your Wi-Fi config and Android 10 Go container remain untouched.", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_BODY_MD);
+    gui_draw_md3_text(172, 296, "Your Wi-Fi config and Android 8.1 Go container remain untouched.", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_BODY_MD);
 
     gui_draw_md3_button(&r_skip, "Boot Anyway", "Keep current files", "O", MD3_BTN_TONAL, 0);
     gui_draw_md3_button(&r_upd, "Update Now", "Install new boot files", "X", MD3_BTN_FILLED_PRIMARY, 0);
@@ -1745,7 +1745,7 @@ static void render_main_ui(const MountFileStatus *status, int installed, int has
   } else if (installed && status->version_mismatch) {
     gui_draw_md3_button(r_btn1, "Update & Boot", "Sync new boot files", "X", MD3_BTN_FILLED_WARNING, pressed_btn == 1);
   } else if (installed) {
-    gui_draw_md3_button(r_btn1, "Boot Android", "Launch Android 10", "X", MD3_BTN_FILLED_PRIMARY, pressed_btn == 1);
+    gui_draw_md3_button(r_btn1, "Boot Android", "Launch Android 8.1", "X", MD3_BTN_FILLED_PRIMARY, pressed_btn == 1);
   } else {
     gui_draw_md3_button(r_btn1, "Install Linux", "Copy files to target", "X", MD3_BTN_FILLED_PRIMARY, pressed_btn == 1);
   }

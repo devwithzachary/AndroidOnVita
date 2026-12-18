@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-echo "=== Building LineageOS 17.1 (Android 10 Go) for PlayStation Vita ==="
+echo "=== Building LineageOS 15.1 (Android 8.1 Go) for PlayStation Vita ==="
 
 BUILD_DIR="/build"
 LINEAGE_DIR="${BUILD_DIR}/sources/lineage"
@@ -49,4 +49,4 @@ for img in system.img vendor.img; do
 done
 
 ls -lh "${ANDROID_OUT}"
-echo "=== LineageOS 17.1 Build Complete ==="
+echo "=== LineageOS 15.1 Build Complete ==="

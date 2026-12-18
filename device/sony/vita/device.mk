@@ -23,7 +23,7 @@ PRODUCT_PROPERTY_OVERRIDES += \
     ro.radio.noril=yes \
     ro.sf.lcd_density=160 \
     ro.hardware.egl=vita \
-    ro.vita.hwui.software=true \
+    ro.vita.hwui.software=false \
     ro.hw_timeout_multiplier=2 \
     ro.opengles.version=131072 \
     ro.surface_flinger.use_color_management=false \
@@ -42,7 +42,7 @@ PRODUCT_PROPERTY_OVERRIDES += \
     pm.dexopt.first-boot=speed-profile \
     pm.dexopt.install=speed \
     pm.dexopt.bg-dexopt=speed \
-    pm.dexopt.shared=speed-profile
+    pm.dexopt.shared=speed
 
 # Pre-compile user-facing system apps to native ARMv7 AOT code (avoid JIT/quicken lag at 444 MHz)
 PRODUCT_DEXPREOPT_SPEED_APPS += \
@@ -124,6 +124,7 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/ueventd.vita.rc:$(TARGET_COPY_OUT_VENDOR)/ueventd.rc \
     $(LOCAL_PATH)/keylayout/PlayStation_Vita_Buttons__Syscon_.kl:$(TARGET_COPY_OUT_VENDOR)/usr/keylayout/PlayStation_Vita_Buttons__Syscon_.kl \
     $(LOCAL_PATH)/idc/PlayStation_Vita_Touchscreen__Syscon_.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/PlayStation_Vita_Touchscreen__Syscon_.idc \
+    $(LOCAL_PATH)/bin/vita_tune_ui.sh:$(TARGET_COPY_OUT_VENDOR)/bin/vita_tune_ui.sh \
     $(LOCAL_PATH)/firmware/mrvl/sd8787_uapsta.bin:$(TARGET_COPY_OUT_VENDOR)/firmware/mrvl/sd8787_uapsta.bin
 
 # Handheld / Wi-Fi tablet hardware feature declarations (no telephony)

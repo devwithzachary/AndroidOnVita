@@ -322,8 +322,8 @@ int main(void) {
       draw_rounded_rect(cx - 22, cy - 104, 44, 8, 4, MD3_DARK_PRIMARY);
       draw_text_centered(cx, cy - 78, "AndroidOnVita", MD3_DARK_ON_SURFACE, MD3_FONT_TITLE_LG);
       draw_text_centered(cx, cy - 40,
-                         g_scr_w >= 1280 ? "PlayStation TV - Android 10 Go"
-                                         : "PlayStation Vita - Android 10 Go",
+                         g_scr_w >= 1280 ? "PlayStation TV - Android 8.1 Go"
+                                         : "PlayStation Vita - Android 8.1 Go",
                          MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_BODY_MD);
 
       draw_rounded_rect(cx - 124, g_scr_h - 68, 248, 28, 14, MD3_DARK_SURFACE_CONTAINER);

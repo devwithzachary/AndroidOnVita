@@ -6,7 +6,7 @@ This document records the locked architectural decisions for `AndroidOnVita` bef
 
 ## 1. Base OS & Userland Stack
 
-- **Source Base**: **LineageOS 17.1** (Android 10, API 29, `armeabi-v7a`, `ro.config.low_ram=true`).
+- **Source Base**: **LineageOS 15.1** (Android 8.1 Oreo Go, API 27, `armeabi-v7a`, `ro.config.low_ram=true`). Initial Android 10 Go (LineageOS 17.1) bring-up is archived in `archive/android-10-go/`.
 - **De-Googled Distribution**: Ship **F-Droid** and **optional microG** (with the required `frameworks/base` signature spoofing patch) and **no bundled Google Mobile Services (GMS)**.
 
 ---
@@ -14,7 +14,7 @@ This document records the locked architectural decisions for `AndroidOnVita` bef
 ## 2. Build Environment
 
 - **Host Machine**: Local Linux laptop (32 GB RAM, 500+ GB free SSD).
-- **Containerized Toolchain**: Pinned Docker build image targeting the LineageOS 17.1 / Android 10 toolchain (Ubuntu 18.04/20.04 base, OpenJDK 8/9, Python 2/3, and build utilities) with persistent host-mounted `sources/` and `ccache/` volumes.
+- **Containerized Toolchain**: Pinned Docker build image targeting the LineageOS 15.1 / Android 8.1 toolchain (Ubuntu 20.04 base, OpenJDK 8, Python 2/3, and build utilities) with persistent host-mounted `sources/` and `ccache/` volumes.
 
 ---
 
@@ -25,7 +25,7 @@ This document records the locked architectural decisions for `AndroidOnVita` bef
    - Isolates Android framework/HAL issues from GPU driver porting.
 2. **Stage 2b - Hardware 3D & UI (PowerVR SGX543MP4+)**:
    - Compile `LinuxOnVita`'s clean-room `libEGL` and `libGLESv2` against Android's Bionic libc.
-   - Implement `gralloc` over `vita-drm` CDRAM GEM buffers, `ANativeWindow` (`dequeueBuffer`/`queueBuffer`), and `EGL_ANDROID_native_fence_sync` (`sync_file`) for hardware-accelerated `SurfaceFlinger` and `HWUI`/`SkiaGL` (up to OpenGL ES 2.0).
+   - Implement `gralloc` over `vita-drm` CDRAM GEM buffers, `ANativeWindow` (`dequeueBuffer`/`queueBuffer`), and `EGL_ANDROID_native_fence_sync` (`sync_file`) for hardware-accelerated `SurfaceFlinger` and legacy `HWUI` (`OpenGLRenderer`, up to OpenGL ES 2.0).
 
 ---
 
@@ -87,7 +87,7 @@ Until USB Gadget mode lands in `LinuxOnVita v2.1.0`:
 
 - **SELinux Bring-Up Policy**: Boot with `androidboot.selinux=permissive` during Phases 1-3 while collecting `audit2allow` policies in `device/sony/vita/sepolicy/`, then evaluate switching to `enforcing` for release.
 - **Handheld / Tablet Profile (`no-telephony`)**: Strip Dialer, Messaging, RIL/Modem daemons, CarrierConfig, NFC, and live wallpapers to free ~40-80 MB of idle RAM and speed up boot.
-- **Modern `armeabi-v7a` WebView & CA Certs**: Replace LineageOS 17.1's stock Chromium 83 WebView with a modern API 29-compatible `armeabi-v7a` SystemWebView (such as Cromite or Mulch) and up-to-date CA root certificates.
+- **Modern `armeabi-v7a` WebView & CA Certs**: Bundle an API 27-compatible `armeabi-v7a` SystemWebView and up-to-date CA root certificates.
 - **Safe Reboot-to-VitaOS & `VitaSettings`**: Hook Android's reboot/shutdown path to cleanly unmount `userdata.img` / `cache.img` and flush SD2Vita before Syscon reset, and provide a lightweight `VitaSettings` system app (CPU profile `111-444 MHz`, PS LED mode, rear touchpad mode, Reboot to VitaOS).
 - **System-as-Root `initramfs` & Recovery/Updater Chord**: Use a tiny Linux `initramfs` inside `zImage` that attaches `ux0:android/*.img` loopbacks and `switch_root`s into Android `/system/bin/init`, with a boot-time trigger chord (e.g. holding `L + R`) to enter the graphical recovery/updater menu (update OS images, toggle microG, pull `ux0:android/logs/`, or start rescue SSH).
 - **Persistent Release Signing Keys**: Generate and store private Android release signing keys outside git (gitignored) from the first public release so future updates preserve user data and app signatures.

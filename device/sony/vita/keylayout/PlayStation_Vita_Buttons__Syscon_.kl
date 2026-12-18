@@ -3,7 +3,7 @@
 # System and Navigation
 key 316   HOME
 key 314   BACK
-key 315   BUTTON_START
+key 315   APP_SWITCH
 key 115   VOLUME_UP
 key 114   VOLUME_DOWN
 key 116   POWER

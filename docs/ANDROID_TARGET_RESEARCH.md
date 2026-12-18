@@ -40,22 +40,19 @@ Because the PS Vita is a 32-bit ARMv7-A SoC, it can only run `armeabi-v7a` (or a
 
 ---
 
-## 3. Confirmed Decision & Fallback Strategy
+## 3. Confirmed Decision & Hardware Bring-Up Outcome
 
-### Confirmed Primary Target: Android 10 (API 29) Go Edition (De-Googled)
-`AndroidOnVita` targets **Android 10 (API 29) Go Edition** (AOSP 10 / LineageOS 17.1 base, 32-bit `armeabi-v7a`, `ro.config.low_ram=true`), shipped **de-Googled** by default with **F-Droid** and **optional microG** (for users who want signature spoofing / Play Services compatibility without bundling full GMS).
+### Phase 1-2 Hardware Validation & Pivot to Android 8.1 Go (API 27)
+`AndroidOnVita` initially brought up **Android 10 (API 29) Go Edition (LineageOS 17.1)** on physical PS Vita 1000 hardware (preserved in `archive/android-10-go/`). While the Linux 6.12 kernel, `hwcomposer.vita`, `libEGL_vita.so` (SGX543MP4+), Marvell SD8787 Wi-Fi, and Wi-Fi ADB all booted and ran stably, live `OpenGLRenderer` and `top` profiling on the 444 MHz Cortex-A9 revealed two structural bottlenecks:
+1. **Java UI Layout Overhead**: Even with AOT `speed` compilation (`Settings.odex` at 14 MB) and dirty-rect HWC2 optimization (`hwcomposer.vita` at 2.7% CPU), Android 10's AndroidX/Material UI stack still spent `200-823 ms` per frame in Java `PerformTraversals` layout/measure before GPU drawing began.
+2. **SkiaGL Procedural Shaders**: Android 10's `SkiaGL` 2D pipeline generates procedural shaders (`sk_RTAdjust`, `mat3` affine transforms, SDF rounded rects) requiring a full general-purpose GLSL ES 1.00 compiler for SGX543 USSE2, while CPU-only Skia fallback left `960x544` rasterization on the 444 MHz CPU.
 
-Why Android 10 Go is the sweet spot:
-1. **Last Official 512 MB Release**: Android 10 is the final version engineered and certified by Google for 512 MB RAM Go devices.
-2. **Modern App & WebView Floor**: Clears the Android 10 (API 29) `minSdkVersion` floor used by Chrome 139+, modern Android System WebView, and current 2025-2026 apps.
-3. **Cleanest Linux 6.12 Integration**: Linux 6.12 removed `/dev/ashmem` (dropped in Linux 5.18). Android 10's `libcutils/ashmem-dev.cpp` natively supports `memfd_create()`, avoiding invasive kernel backports, and works cleanly with `binderfs`, `sync_file`, and modern `drm_hwcomposer`.
-4. **OpenGL ES 2.0 Compatible**: Android 10 CDD preserves full OpenGL ES 2.0 support across SurfaceFlinger (`RenderEngine`) and `HWUI` / SkiaGL, matching the PowerVR SGX543MP4+ ceiling.
-5. **CDRAM Headroom**: Offloading display scanout and GPU allocations to the Vita's separate 128 MB CDRAM leaves significantly more of the 512 MB LPDDR2 free for Android's ART runtime and foreground apps than standard 512 MB phones had.
-
-### Emergency Bring-Up Fallback: Android 8.1 Oreo (API 27) Go Edition
-Keep **Android 8.1 Oreo (API 27) Go Edition** (AOSP 8.1 / LineageOS 15.1) documented only as an emergency fallback **if** Phase 1-2 hardware benchmarking on physical PS Vita shows that Android 10's ART/SystemUI footprint causes unacceptable UI stutter or OOM kills even with Go configuration, CDRAM offload, and LZ4 zRAM.
-
-- **Fallback Tradeoffs**: Android 8.1 Go is noticeably lighter (~300-350 MB baseline) and avoids `bpfloader`, but freezes Chrome/WebView at v138 and requires restoring `ashmem` (kernel backport or `libcutils` emulation) plus legacy cgroup v1 configuration on Linux 6.12.
+### Confirmed Active Target: Android 8.1 Oreo (API 27) Go Edition (LineageOS 15.1)
+As planned in the emergency fallback strategy, `AndroidOnVita` now targets **Android 8.1 Oreo (API 27) Go Edition** (`LineageOS 15.1`, `armeabi-v7a`, `ro.config.low_ram=true`) with **F-Droid** and **optional microG**:
+1. **Much Lighter CPU & RAM Footprint**: Android 8.1 Go (~300-350 MB baseline) avoids Android 10's heavy AndroidX layout overhead and `bpfloader`, giving noticeably smoother responsiveness on a 444 MHz Cortex-A9 with 512 MB LPDDR2.
+2. **Legacy HWUI `OpenGLRenderer`**: Android 8.1 uses the legacy `OpenGLRenderer` 2D pipeline with a small, fixed set of simple GLSL shaders that can be accelerated directly on our clean-room SGX543MP4+ `libEGL_vita.so` driver.
+3. **Linux 6.12 Compatibility**: Linux 6.12 removed `/dev/ashmem`, so we back `libcutils` ashmem allocation with `memfd_create()` and use `binderfs` + `sync_file` on the shared `LinuxOnVita` kernel.
+4. **App Compatibility Tradeoff**: Chrome/WebView is frozen at v138 (Aug 2025 cutoff), while core 32-bit `armeabi-v7a` apps (F-Droid, RetroArch, PPSSPP, Moonlight, VLC, NewPipe, Firefox legacy/forks) remain well supported.
 
 ---
 
