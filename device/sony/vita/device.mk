@@ -1,21 +1,17 @@
-# Device configuration for PlayStation Vita (Android 10 Go Edition)
+# Device configuration for PlayStation Vita (Android 8.1 Go Edition)
 
 LOCAL_PATH := device/sony/vita
 
 DEVICE_PACKAGE_OVERLAYS += $(LOCAL_PATH)/overlay
 
-# Required so libcutils ashmem-dev.cpp uses Linux 6.12 memfd_create()
-PRODUCT_SHIPPING_API_LEVEL := 29
+PRODUCT_SHIPPING_API_LEVEL := 27
 
-# Android Go low-RAM tuning, memfd, Stage 2a SwiftShader, and Wi-Fi ADB
+# Android 8.1 Go low-RAM tuning, SGX543 GLES, and Wi-Fi ADB
 PRODUCT_PROPERTY_OVERRIDES += \
-    sys.use_memfd=1 \
     ro.config.low_ram=true \
     ro.config.avoid_gfx_accel=true \
-    ro.config.per_app_memcg=false \
-    ro.lmk.use_minfree_levels=true \
     ro.lmk.medium=700 \
-    ro.sys.fw.bg_apps_limit=4 \
+    ro.vendor.qti.sys.fw.bg_apps_limit=4 \
     dalvik.vm.madvise-random=true \
     dalvik.vm.heapstartsize=4m \
     dalvik.vm.heapgrowthlimit=64m \
@@ -26,7 +22,6 @@ PRODUCT_PROPERTY_OVERRIDES += \
     ro.vita.hwui.software=false \
     ro.hw_timeout_multiplier=2 \
     ro.opengles.version=131072 \
-    ro.surface_flinger.use_color_management=false \
     debug.sf.nobootanimation=1 \
     wifi.interface=mlan0 \
     service.adb.tcp.port=5555 \
@@ -34,12 +29,8 @@ PRODUCT_PROPERTY_OVERRIDES += \
     ro.adb.secure=0 \
     persist.sys.usb.config=adb \
     persist.sys.strictmode.disable=true \
-    ro.statsd.enable=false \
-    persist.traced.enable=0 \
-    dalvik.vm.minidebuginfo=false \
-    dalvik.vm.dex2oat-minidebuginfo=false \
     debug.atrace.tags.enableflags=0 \
-    pm.dexopt.first-boot=speed-profile \
+    pm.dexopt.first-boot=quicken \
     pm.dexopt.install=speed \
     pm.dexopt.bg-dexopt=speed \
     pm.dexopt.shared=speed
@@ -47,57 +38,57 @@ PRODUCT_PROPERTY_OVERRIDES += \
 # Pre-compile user-facing system apps to native ARMv7 AOT code (avoid JIT/quicken lag at 444 MHz)
 PRODUCT_DEXPREOPT_SPEED_APPS += \
     Settings \
+    Trebuchet \
+    SystemUI \
+    LineageSetupWizard \
     LatinIME \
     DocumentsUI \
     DeskClock \
     LineageParts \
     ExactCalculator \
     PackageInstaller \
-    PermissionController \
     Gallery2 \
     Jelly \
     Eleven \
     Terminal \
     Contacts \
-    Etar \
     LineageSettingsProvider \
     SettingsProvider
 
-# Stage 2a/2b Graphics (SGX543 EGL/GLES + hwcomposer.vita + SwiftShader fallback)
+# Graphics (SGX543 EGL/GLES + hwcomposer.vita)
 PRODUCT_PACKAGES += \
     libvita_gles_core \
     libEGL_vita \
     libGLESv1_CM_vita \
     libGLESv2_vita \
-    libEGL_swiftshader \
-    libGLESv1_CM_swiftshader \
-    libGLESv2_swiftshader \
     gralloc.default \
     hwcomposer.vita \
     android.hardware.graphics.allocator@2.0-impl \
     android.hardware.graphics.allocator@2.0-service \
-    android.hardware.graphics.mapper@2.1-impl \
+    android.hardware.graphics.mapper@2.0-impl \
     android.hardware.graphics.composer@2.1-impl \
     android.hardware.graphics.composer@2.1-service \
-    android.hardware.configstore@1.1-service
+    android.hardware.configstore@1.0-service
 
 # Core HIDL HALs
 PRODUCT_PACKAGES += \
-    android.hardware.health@2.0-impl-default \
-    android.hardware.health@2.0-service \
+    android.hardware.health@1.0-impl \
+    android.hardware.health@1.0-service \
     android.hardware.keymaster@3.0-impl \
     android.hardware.keymaster@3.0-service \
     android.hardware.gatekeeper@1.0-impl \
     android.hardware.gatekeeper@1.0-service \
     gatekeeper.default \
     android.hardware.power@1.0-impl \
-    android.hardware.power@1.0-service
+    android.hardware.power@1.0-service \
+    android.hardware.drm@1.0-impl \
+    android.hardware.drm@1.0-service
 
 # Audio stub for Phase 1C/2a (TinyALSA HAL arrives in Phase 3)
 PRODUCT_PACKAGES += \
+    android.hardware.audio@2.0-impl \
     android.hardware.audio@2.0-service \
-    android.hardware.audio@5.0-impl \
-    android.hardware.audio.effect@5.0-impl \
+    android.hardware.audio.effect@2.0-impl \
     audio.primary.default \
     audio.r_submix.default
 
@@ -107,7 +98,9 @@ PRODUCT_COPY_FILES += \
     frameworks/av/services/audiopolicy/config/r_submix_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/r_submix_audio_policy_configuration.xml \
     frameworks/av/services/audiopolicy/config/audio_policy_volumes.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_volumes.xml \
     frameworks/av/services/audiopolicy/config/default_volume_tables.xml:$(TARGET_COPY_OUT_VENDOR)/etc/default_volume_tables.xml \
-    frameworks/av/services/audiopolicy/config/surround_sound_configuration_5_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/surround_sound_configuration_5_0.xml
+    $(LOCAL_PATH)/media_codecs.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs.xml \
+    frameworks/av/media/libstagefright/data/media_codecs_google_audio.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs_google_audio.xml \
+    frameworks/av/media/libstagefright/data/media_codecs_google_video_le.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs_google_video_le.xml
 
 # Wireless
 PRODUCT_PACKAGES += \

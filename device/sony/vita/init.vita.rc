@@ -1,9 +1,6 @@
 # Android init script for PlayStation Vita (Linux 6.12)
 
 on early-init
-    # Switch libcutils ashmem to Linux 6.12 memfd_create()
-    setprop sys.use_memfd 1
-
     # Mount BinderFS and expose standard binder device nodes
     mkdir /dev/binderfs 0755 root root
     mount binder binder /dev/binderfs
@@ -14,9 +11,6 @@ on early-init
     symlink /dev/binderfs/binder /dev/binder
     symlink /dev/binderfs/hwbinder /dev/hwbinder
     symlink /dev/binderfs/vndbinder /dev/vndbinder
-
-    # Allow Android 10 bpfloader to load eBPF programs on Linux 6.12
-    write /proc/sys/kernel/unprivileged_bpf_disabled 0
 
     # Point kernel firmware loader at /vendor/firmware for SD8787 Wi-Fi/BT reloads
     write /sys/module/firmware_class/parameters/path /vendor/firmware
@@ -74,13 +68,12 @@ on init
     swapon_all /vendor/etc/fstab.vita
 
 on fs
-    # /data and /data/cache are pre-mounted by Stage-1 initramfs (unencrypted)
+    # /data and /cache are pre-mounted by Stage-1 initramfs (unencrypted)
     setprop ro.crypto.state unsupported
     trigger nonencrypted
 
 on post-fs-data
     write /dev/vita-splash.msg "Starting Android framework..."
-    setprop sys.use_memfd 1
     setprop vold.post_fs_data_done 1
     mkdir /data/vendor/wifi 0770 wifi wifi
     mkdir /data/vendor/wifi/wpa 0770 wifi wifi
@@ -92,7 +85,6 @@ on post-fs-data
 on boot
     write /dev/vita-splash.msg "Starting LineageOS UI..."
     # Enable ADB over Wi-Fi for early bring-up debugging
-    setprop sys.use_memfd 1
     setprop service.adb.tcp.port 5555
     start adbd
 
@@ -106,7 +98,6 @@ on property:service.bootanim.exit=1
 on property:sys.boot_completed=1
     write /dev/vita-splash.msg "EXIT"
     exec -- /system/bin/killall -TERM vita-android-splash
-    stop vita_logcat
     start vita_tune_ui
 
 service vita_tune_ui /system/bin/sh /vendor/bin/vita_tune_ui.sh
@@ -131,11 +122,11 @@ service vita_logcat /system/bin/logcat -v threadtime -f /vita_storage/android/lo
     seclabel u:r:init:s0
 
 service wpa_supplicant /vendor/bin/hw/wpa_supplicant \
+    -imlan0 -Dnl80211 \
+    -c/vendor/etc/wifi/wpa_supplicant.conf \
     -O/data/vendor/wifi/wpa/sockets \
     -g@android:wpa_wlan0
     interface android.hardware.wifi.supplicant@1.0::ISupplicant default
-    interface android.hardware.wifi.supplicant@1.1::ISupplicant default
-    interface android.hardware.wifi.supplicant@1.2::ISupplicant default
     class main
     socket wpa_wlan0 dgram 660 wifi wifi
     user wifi

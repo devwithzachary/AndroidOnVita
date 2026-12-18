@@ -1,8 +1,8 @@
 diff --git a/modules/gralloc/framebuffer.cpp b/modules/gralloc/framebuffer.cpp
-index c171711..39f03f4 100644
+index 7ef8098..b3775be 100644
 --- a/modules/gralloc/framebuffer.cpp
 +++ b/modules/gralloc/framebuffer.cpp
-@@ -106,7 +106,21 @@ static int fb_post(struct framebuffer_device_t* dev, buffer_handle_t buffer)
+@@ -124,7 +124,21 @@ static int fb_post(struct framebuffer_device_t* dev, buffer_handle_t buffer)
                  0, 0, m->info.xres, m->info.yres,
                  &buffer_vaddr);
  

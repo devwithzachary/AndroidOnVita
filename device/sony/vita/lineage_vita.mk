@@ -3,8 +3,8 @@
 PRODUCT_COPY_FILES += \
     device/sony/vita/permissions/handheld_core_hardware.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/handheld_core_hardware.xml
 
-# Inherit Android 10 Go defaults and tablet Wi-Fi-only LineageOS configuration
-$(call inherit-product, $(SRC_TARGET_DIR)/product/go_defaults_common.mk)
+# Inherit Android 8.1 Go defaults (512 MB profile) and tablet Wi-Fi-only LineageOS configuration
+$(call inherit-product, $(SRC_TARGET_DIR)/product/go_defaults_512.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/full_base.mk)
 $(call inherit-product, vendor/lineage/config/common_mini_tablet_wifionly.mk)
 $(call inherit-product, device/sony/vita/device.mk)

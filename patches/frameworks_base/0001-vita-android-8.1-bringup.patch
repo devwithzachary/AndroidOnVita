@@ -1,0 +1,66 @@
+diff --git a/core/java/android/os/Build.java b/core/java/android/os/Build.java
+index 40b5884c..4e6653e1 100644
+--- a/core/java/android/os/Build.java
++++ b/core/java/android/os/Build.java
+@@ -895,6 +895,8 @@ public class Build {
+         // Don't care on eng builds.  Incremental build may trigger false negative.
+         if (IS_ENG) return true;
+ 
++        if ("vita".equals(SystemProperties.get("ro.hardware"))) return true;
++
+         if (IS_TREBLE_ENABLED) {
+             int result = VintfObject.verify(new String[0]);
+ 
+diff --git a/core/java/android/view/ThreadedRenderer.java b/core/java/android/view/ThreadedRenderer.java
+index 489de565..617d9d13 100644
+--- a/core/java/android/view/ThreadedRenderer.java
++++ b/core/java/android/view/ThreadedRenderer.java
+@@ -246,6 +246,10 @@ public final class ThreadedRenderer {
+         if (sSupportsOpenGL != null) {
+             return sSupportsOpenGL.booleanValue();
+         }
++        if (SystemProperties.getBoolean("ro.vita.hwui.software", false)) {
++            sSupportsOpenGL = false;
++            return false;
++        }
+         if (SystemProperties.getInt("ro.kernel.qemu", 0) == 0) {
+             // Device is not an emulator.
+             sSupportsOpenGL = true;
+diff --git a/services/core/java/com/android/server/am/ActiveServices.java b/services/core/java/com/android/server/am/ActiveServices.java
+index d3f04fe6..0094fd97 100644
+--- a/services/core/java/com/android/server/am/ActiveServices.java
++++ b/services/core/java/com/android/server/am/ActiveServices.java
+@@ -100,7 +100,8 @@ public final class ActiveServices {
+     private static final boolean LOG_SERVICE_START_STOP = false;
+ 
+     // How long we wait for a service to finish executing.
+-    static final int SERVICE_TIMEOUT = 20*1000;
++    static final int SERVICE_TIMEOUT = 20 * 1000 * Math.max(1,
++            SystemProperties.getInt("ro.hw_timeout_multiplier", 1));
+ 
+     // How long we wait for a service to finish executing.
+     static final int SERVICE_BACKGROUND_TIMEOUT = SERVICE_TIMEOUT * 10;
+diff --git a/services/core/java/com/android/server/am/ActivityManagerService.java b/services/core/java/com/android/server/am/ActivityManagerService.java
+index 1849670c..8be66f79 100644
+--- a/services/core/java/com/android/server/am/ActivityManagerService.java
++++ b/services/core/java/com/android/server/am/ActivityManagerService.java
+@@ -513,7 +513,8 @@ public class ActivityManagerService extends IActivityManager.Stub
+ 
+     // How long we wait for a launched process to attach to the activity manager
+     // before we decide it's never going to come up for real.
+-    static final int PROC_START_TIMEOUT = 10*1000;
++    static final int PROC_START_TIMEOUT = 10 * 1000 * Math.max(1,
++            SystemProperties.getInt("ro.hw_timeout_multiplier", 1));
+     // How long we wait for an attached process to publish its content providers
+     // before we decide it must be hung.
+     static final int CONTENT_PROVIDER_PUBLISH_TIMEOUT = 10*1000;
+@@ -525,7 +526,8 @@ public class ActivityManagerService extends IActivityManager.Stub
+     static final int PROC_START_TIMEOUT_WITH_WRAPPER = 1200*1000;
+ 
+     // How long we allow a receiver to run before giving up on it.
+-    static final int BROADCAST_FG_TIMEOUT = 10*1000;
++    static final int BROADCAST_FG_TIMEOUT = 10 * 1000 * Math.max(1,
++            SystemProperties.getInt("ro.hw_timeout_multiplier", 1));
+     static final int BROADCAST_BG_TIMEOUT = 60*1000;
+ 
+     // How long we wait until we timeout on key dispatching.

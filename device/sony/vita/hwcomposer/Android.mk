@@ -19,8 +19,7 @@ LOCAL_SHARED_LIBRARIES := \
     libcutils \
     libutils \
     libhardware \
-    libsync \
-    libui
+    libsync
 
 LOCAL_CFLAGS := \
     -DLOG_TAG=\"hwcomposer.vita\" \
@@ -28,6 +27,6 @@ LOCAL_CFLAGS := \
     -Wextra \
     -Werror \
     -Wno-unused-parameter \
-    -std=c++17
+    -std=c++14
 
 include $(BUILD_SHARED_LIBRARY)

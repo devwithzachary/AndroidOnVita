@@ -88,6 +88,8 @@ run_in_android_docker() {
         extra_mounts+=(-v "${ROOT_DIR}/device/sony/vita:/build/sources/lineage/device/sony/vita")
     fi
     docker run --rm --platform linux/amd64 ${tty_flags} \
+        --shm-size=16g \
+        --tmpfs /tmp:rw,exec,nosuid,size=8g \
         -u "$(id -u):$(id -g)" \
         -e HOME=/build/.docker-home \
         -e USER=builder \

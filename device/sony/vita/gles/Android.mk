@@ -107,7 +107,7 @@ LOCAL_CFLAGS := \
     -Wextra \
     -Werror \
     -Wno-unused-parameter \
-    -std=c++17
+    -std=c++14
 
 LOCAL_SHARED_LIBRARIES := \
     libvita_gles_core \

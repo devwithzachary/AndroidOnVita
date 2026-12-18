@@ -95,13 +95,14 @@ uint32_t vita_glsl_emit_variant(const struct vita_glsl_compiled *c,
 				int blend_en, uint32_t blend_mode,
 				uint32_t *dst_words, uint32_t max_dwords)
 {
-	static const uint32_t sop2_w1[6] = {
+	static const uint32_t sop2_w1[7] = {
 		0x80848ADDU, /* ALPHA: SRC_ALPHA, ONE_MINUS_SRC_ALPHA */
 		0x81848805U, /* ADD: ONE, ONE */
 		0x808488C5U, /* SRC_ALPHA_ADD: SRC_ALPHA, ONE */
 		0x8084000DU, /* MODULATE: ZERO, SRC_COLOR */
 		0x8084008DU, /* MODULATE_2X: DST_COLOR, SRC_COLOR */
 		0x8084800DU, /* INV_MODULATE: ZERO, ONE_MINUS_SRC_COLOR */
+		0x81848A1DU, /* PREMUL: ONE, ONE_MINUS_SRC_ALPHA */
 	};
 	uint32_t need;
 
@@ -113,7 +114,7 @@ uint32_t vita_glsl_emit_variant(const struct vita_glsl_compiled *c,
 
 	memcpy(dst_words, c->body_words, (size_t)c->body_dwords * 4U);
 	if (blend_en) {
-		uint32_t mode = (blend_mode < 6U) ? blend_mode : 0U;
+		uint32_t mode = (blend_mode < 7U) ? blend_mode : 0U;
 
 		dst_words[c->body_dwords + 0U] = 0x001D8002U;
 		dst_words[c->body_dwords + 1U] = 0x40800C3CU;

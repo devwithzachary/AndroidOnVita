@@ -1,0 +1,28 @@
+diff --git a/net/netlink_manager.cpp b/net/netlink_manager.cpp
+index 74b156c..3ea89c3 100644
+--- a/net/netlink_manager.cpp
++++ b/net/netlink_manager.cpp
+@@ -392,8 +392,13 @@ bool NetlinkManager::SetupSocket(unique_fd* netlink_fd) {
+                  SOL_SOCKET,
+                  SO_RCVBUFFORCE,
+                  &kReceiveBufferSize,
++                 sizeof(kReceiveBufferSize)) < 0 &&
++      setsockopt(netlink_fd->get(),
++                 SOL_SOCKET,
++                 SO_RCVBUF,
++                 &kReceiveBufferSize,
+                  sizeof(kReceiveBufferSize)) < 0) {
+-    LOG(ERROR) << "Failed to set uevent socket SO_RCVBUFFORCE option: " << strerror(errno);
++    LOG(ERROR) << "Failed to set uevent socket SO_RCVBUFFORCE/SO_RCVBUF option: " << strerror(errno);
+     return false;
+   }
+   if (bind(netlink_fd->get(),
+diff --git a/wificond.rc b/wificond.rc
+index 3cc72e6..407fcca 100644
+--- a/wificond.rc
++++ b/wificond.rc
+@@ -2,3 +2,4 @@ service wificond /system/bin/wificond
+     class main
+     user wifi
+     group wifi net_raw net_admin
++    capabilities NET_RAW NET_ADMIN

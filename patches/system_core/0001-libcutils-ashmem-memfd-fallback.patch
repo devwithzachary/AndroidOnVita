@@ -1,0 +1,159 @@
+diff --git a/libcutils/ashmem-dev.c b/libcutils/ashmem-dev.c
+index b4abb79..f4a58f5 100644
+--- a/libcutils/ashmem-dev.c
++++ b/libcutils/ashmem-dev.c
+@@ -27,7 +27,9 @@
+ #include <pthread.h>
+ #include <string.h>
+ #include <sys/ioctl.h>
++#include <sys/mman.h>
+ #include <sys/stat.h>
++#include <sys/syscall.h>
+ #include <sys/sysmacros.h>
+ #include <sys/types.h>
+ #include <unistd.h>
+@@ -35,8 +37,37 @@
+ #include <cutils/ashmem.h>
+ #include <log/log.h>
+ 
++#ifndef MFD_CLOEXEC
++#define MFD_CLOEXEC 0x0001U
++#endif
++#ifndef MFD_ALLOW_SEALING
++#define MFD_ALLOW_SEALING 0x0002U
++#endif
++#ifndef F_ADD_SEALS
++#define F_ADD_SEALS 1033
++#endif
++#ifndef F_GET_SEALS
++#define F_GET_SEALS 1034
++#endif
++#ifndef F_SEAL_SHRINK
++#define F_SEAL_SHRINK 0x0002
++#endif
++#ifndef F_SEAL_GROW
++#define F_SEAL_GROW 0x0004
++#endif
++#ifndef F_SEAL_FUTURE_WRITE
++#define F_SEAL_FUTURE_WRITE 0x0010
++#endif
++
+ #define ASHMEM_DEVICE "/dev/ashmem"
+ 
++static int __ashmem_use_memfd = -1;
++
++static int __ashmem_is_memfd(int fd)
++{
++    return TEMP_FAILURE_RETRY(fcntl(fd, F_GET_SEALS)) >= 0;
++}
++
+ /* ashmem identity */
+ static dev_t __ashmem_rdev;
+ /*
+@@ -137,9 +168,32 @@ static int __ashmem_is_ashmem(int fd, int fatal)
+ 
+ int ashmem_valid(int fd)
+ {
++    if (__ashmem_is_memfd(fd)) {
++        return 1;
++    }
+     return __ashmem_is_ashmem(fd, 0) >= 0;
+ }
+ 
++static int __ashmem_create_memfd(const char *name, size_t size)
++{
++    const char *label = (name && name[0]) ? name : "ashmem";
++    int fd = (int)syscall(__NR_memfd_create, label, MFD_CLOEXEC | MFD_ALLOW_SEALING);
++    if (fd < 0) {
++        return fd;
++    }
++
++    if (TEMP_FAILURE_RETRY(ftruncate(fd, (off_t)size)) < 0) {
++        int save_errno = errno;
++        close(fd);
++        errno = save_errno;
++        return -1;
++    }
++
++    /* Prevent resize after creation, matching ashmem fixed-size semantics. */
++    TEMP_FAILURE_RETRY(fcntl(fd, F_ADD_SEALS, F_SEAL_GROW | F_SEAL_SHRINK));
++    return fd;
++}
++
+ /*
+  * ashmem_create_region - creates a new ashmem region and returns the file
+  * descriptor, or <0 on error
+@@ -151,10 +205,19 @@ int ashmem_create_region(const char *name, size_t size)
+ {
+     int ret, save_errno;
+ 
++    if (__ashmem_use_memfd == 1) {
++        return __ashmem_create_memfd(name, size);
++    }
++
+     int fd = __ashmem_open();
+     if (fd < 0) {
++        if (errno == ENOENT || errno == ENODEV) {
++            __ashmem_use_memfd = 1;
++            return __ashmem_create_memfd(name, size);
++        }
+         return fd;
+     }
++    __ashmem_use_memfd = 0;
+ 
+     if (name) {
+         char buf[ASHMEM_NAME_LEN] = {0};
+@@ -182,6 +245,16 @@ error:
+ 
+ int ashmem_set_prot_region(int fd, int prot)
+ {
++    if (__ashmem_is_memfd(fd)) {
++        if (!(prot & PROT_WRITE)) {
++            if (TEMP_FAILURE_RETRY(fcntl(fd, F_ADD_SEALS, F_SEAL_FUTURE_WRITE)) < 0 &&
++                    errno != EINVAL) {
++                return -1;
++            }
++        }
++        return 0;
++    }
++
+     int ret = __ashmem_is_ashmem(fd, 1);
+     if (ret < 0) {
+         return ret;
+@@ -194,6 +267,10 @@ int ashmem_pin_region(int fd, size_t offset, size_t len)
+ {
+     struct ashmem_pin pin = { offset, len };
+ 
++    if (__ashmem_is_memfd(fd)) {
++        return ASHMEM_NOT_PURGED;
++    }
++
+     int ret = __ashmem_is_ashmem(fd, 1);
+     if (ret < 0) {
+         return ret;
+@@ -206,6 +283,10 @@ int ashmem_unpin_region(int fd, size_t offset, size_t len)
+ {
+     struct ashmem_pin pin = { offset, len };
+ 
++    if (__ashmem_is_memfd(fd)) {
++        return ASHMEM_NOT_PURGED;
++    }
++
+     int ret = __ashmem_is_ashmem(fd, 1);
+     if (ret < 0) {
+         return ret;
+@@ -216,6 +297,14 @@ int ashmem_unpin_region(int fd, size_t offset, size_t len)
+ 
+ int ashmem_get_size_region(int fd)
+ {
++    if (__ashmem_is_memfd(fd)) {
++        struct stat st;
++        if (TEMP_FAILURE_RETRY(fstat(fd, &st)) < 0) {
++            return -1;
++        }
++        return (int)st.st_size;
++    }
++
+     int ret = __ashmem_is_ashmem(fd, 1);
+     if (ret < 0) {
+         return ret;

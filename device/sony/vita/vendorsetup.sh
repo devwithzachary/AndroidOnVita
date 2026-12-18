@@ -1,0 +1,2 @@
+add_lunch_combo lineage_vita-userdebug
+add_lunch_combo lineage_vita-eng

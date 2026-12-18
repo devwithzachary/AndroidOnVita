@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# One-time and boot-time Android 10 Go UI tuning for PS Vita
+# One-time and boot-time Android 8.1 Go UI tuning for PS Vita
 
 settings put global window_animation_scale 0
 settings put global transition_animation_scale 0

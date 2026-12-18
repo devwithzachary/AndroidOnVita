@@ -543,6 +543,10 @@ public:
         std::sort(sorted.begin(), sorted.end(),
                   [](const VitaLayer* a, const VitaLayer* b) { return a->zOrder < b->zOrder; });
 
+        if (!mCrtcSet && sorted.empty()) {
+            return HWC2_ERROR_NONE;
+        }
+
         const int backIdx = 1 - mFrontIdx;
         std::vector<drm_vita_3d_cmd> cmds;
         cmds.reserve(sorted.size() + 1U);
@@ -700,10 +704,13 @@ public:
                 float v1 = (layer->sourceCrop.bottom > layer->sourceCrop.top)
                                ? (layer->sourceCrop.bottom / th)
                                : 1.0f;
-                u0 = std::clamp(u0, 0.0f, 1.0f);
-                v0 = std::clamp(v0, 0.0f, 1.0f);
-                u1 = std::clamp(u1, 0.0f, 1.0f);
-                v1 = std::clamp(v1, 0.0f, 1.0f);
+                const auto clamp01 = [](float v) {
+                    return std::max(0.0f, std::min(1.0f, v));
+                };
+                u0 = clamp01(u0);
+                v0 = clamp01(v0);
+                u1 = clamp01(u1);
+                v1 = clamp01(v1);
 
                 const auto* hnd = reinterpret_cast<const private_handle_t*>(layer->buffer);
                 const bool isOpaqueFmt = (hnd->format == HAL_PIXEL_FORMAT_RGBX_8888 ||

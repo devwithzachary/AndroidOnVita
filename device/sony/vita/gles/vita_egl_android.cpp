@@ -108,7 +108,7 @@ struct VitaEglSurface {
     void* bo_map = nullptr;
     uint32_t hw_fmt = VITA_PTLA_FMT_ARGB8888;
     bool is_dram = false;
-    EGLint swap_behavior = EGL_BUFFER_PRESERVED;
+    EGLint swap_behavior = EGL_BUFFER_DESTROYED;
 };
 
 struct VitaEglContext {
@@ -251,8 +251,7 @@ static bool configMatches(const VitaEglConfig& c, const EGLint* attrib_list) {
                 if ((val & ~(EGL_OPENGL_ES_BIT | EGL_OPENGL_ES2_BIT)) != 0) return false;
                 break;
             case EGL_SURFACE_TYPE:
-                if ((val & ~(EGL_WINDOW_BIT | EGL_PBUFFER_BIT | EGL_PIXMAP_BIT |
-                             EGL_SWAP_BEHAVIOR_PRESERVED_BIT)) != 0) return false;
+                if ((val & ~(EGL_WINDOW_BIT | EGL_PBUFFER_BIT | EGL_PIXMAP_BIT)) != 0) return false;
                 break;
             case EGL_NATIVE_VISUAL_ID:
                 if (c.native_visual_id != val) return false;
@@ -333,7 +332,7 @@ VITA_GL_EXPORT const char* eglQueryString(EGLDisplay dpy, EGLint name) {
             return "1.4 Android Vita SGX543";
         case EGL_EXTENSIONS:
             return "EGL_KHR_image_base EGL_KHR_image EGL_ANDROID_image_native_buffer "
-                   "EGL_KHR_fence_sync EGL_ANDROID_native_fence_sync "
+                   "EGL_KHR_fence_sync "
                    "EGL_KHR_surfaceless_context EGL_KHR_no_config_context "
                    "EGL_KHR_create_context EGL_KHR_swap_buffers_with_damage "
                    "EGL_ANDROID_presentation_time EGL_ANDROID_recordable "
@@ -406,8 +405,7 @@ VITA_GL_EXPORT EGLBoolean eglGetConfigAttrib(EGLDisplay dpy, EGLConfig config,
         case EGL_NATIVE_VISUAL_TYPE: *value = 0; break;
         case EGL_NATIVE_RENDERABLE: *value = EGL_TRUE; break;
         case EGL_SURFACE_TYPE:
-            *value = EGL_WINDOW_BIT | EGL_PBUFFER_BIT | EGL_PIXMAP_BIT |
-                     EGL_SWAP_BEHAVIOR_PRESERVED_BIT;
+            *value = EGL_WINDOW_BIT | EGL_PBUFFER_BIT | EGL_PIXMAP_BIT;
             break;
         case EGL_RENDERABLE_TYPE: *value = EGL_OPENGL_ES2_BIT | EGL_OPENGL_ES_BIT; break;
         case EGL_CONFIG_CAVEAT: *value = EGL_NONE; break;
@@ -526,7 +524,7 @@ VITA_GL_EXPORT EGLBoolean eglQuerySurface(EGLDisplay dpy, EGLSurface surface,
         case EGL_RENDER_BUFFER: *value = EGL_BACK_BUFFER; break;
         case EGL_SWAP_BEHAVIOR: *value = s->swap_behavior; break;
 #ifdef EGL_BUFFER_AGE_EXT
-        case EGL_BUFFER_AGE_EXT: *value = 1; break;
+        case EGL_BUFFER_AGE_EXT: *value = 0; break;
 #endif
         default: *value = 0; break;
     }
@@ -710,6 +708,7 @@ VITA_GL_EXPORT EGLBoolean eglSwapBuffers(EGLDisplay dpy, EGLSurface surface) {
             if (dstMap != MAP_FAILED) {
                 const uint32_t copyW = std::min(s->bo_width, static_cast<uint32_t>(anb->width));
                 const uint32_t copyH = std::min(s->bo_height, static_cast<uint32_t>(anb->height));
+                const uint32_t srcYOff = (s->bo_height > copyH) ? (s->bo_height - copyH) : 0U;
                 const uint32_t dstStrideBytes = static_cast<uint32_t>(anb->stride) * 4U;
 
                 bool copied = false;
@@ -717,7 +716,7 @@ VITA_GL_EXPORT EGLBoolean eglSwapBuffers(EGLDisplay dpy, EGLSurface surface) {
                     struct drm_vita_ptla_readback rdb{};
                     rdb.dst_ptr = reinterpret_cast<uint64_t>(dstMap);
                     rdb.src_handle = s->bo_handle;
-                    rdb.src_offset = 0;
+                    rdb.src_offset = srcYOff * s->bo_stride;
                     rdb.src_stride = s->bo_stride;
                     rdb.dst_stride = dstStrideBytes;
                     rdb.fmt = VITA_PTLA_FMT_ARGB8888;
@@ -732,7 +731,8 @@ VITA_GL_EXPORT EGLBoolean eglSwapBuffers(EGLDisplay dpy, EGLSurface surface) {
                     uint8_t* dstBytes = static_cast<uint8_t*>(dstMap);
                     const uint32_t rowBytes = copyW * 4U;
                     for (uint32_t y = 0; y < copyH; ++y) {
-                        memcpy(dstBytes + y * dstStrideBytes, srcBytes + y * s->bo_stride, rowBytes);
+                        memcpy(dstBytes + y * dstStrideBytes,
+                               srcBytes + (y + srcYOff) * s->bo_stride, rowBytes);
                     }
                 }
                 munmap(dstMap, static_cast<size_t>(hnd->size));
@@ -857,11 +857,11 @@ VITA_GL_EXPORT EGLImageKHR eglCreateImageKHR(EGLDisplay dpy, EGLContext ctx, EGL
     struct drm_vita_gem_create gem{};
     gem.size = bytes;
     gem.align = 4096U;
-    gem.flags = 0U;
+    gem.flags = VITA_GEM_CREATE_DRAM;
     if (xioctl(g_display.drm_fd, DRM_IOCTL_VITA_GEM_CREATE, &gem) < 0) {
         gem.size = bytes;
         gem.align = 4096U;
-        gem.flags = VITA_GEM_CREATE_DRAM;
+        gem.flags = 0U;
         if (xioctl(g_display.drm_fd, DRM_IOCTL_VITA_GEM_CREATE, &gem) < 0) {
             setError(EGL_BAD_ALLOC, EGL_FALSE);
             return EGL_NO_IMAGE_KHR;

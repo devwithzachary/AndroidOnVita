@@ -15,10 +15,15 @@ fi
 mkdir -p "${BUILD_DIR}/ccache" "${ANDROID_OUT}"
 
 export LC_ALL=C
-export _JAVA_OPTIONS="-Xmx4g"
+export _JAVA_OPTIONS="-Xmx12g"
+export ANDROID_JACK_VM_ARGS="-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx12G"
+export JACK_SERVER_VM_ARGUMENTS="-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx12G"
 export USE_CCACHE=1
 export CCACHE_EXEC=/usr/bin/ccache
 export CCACHE_DIR="${BUILD_DIR}/ccache"
+export CCACHE_COMPRESS=1
+export CCACHE_COMPRESSLEVEL=1
+export MAKEFLAGS="-j$(nproc)"
 ccache -M 50G || true
 
 # Ensure Marvell 88W8787 firmware is staged for vendorimage (gitignored *.bin)
@@ -34,8 +39,8 @@ set +u
 source build/envsetup.sh
 lunch lineage_vita-userdebug
 
-echo "Building systemimage and vendorimage..."
-mka systemimage vendorimage
+echo "Building systemimage, vendorimage, and simg2img..."
+mka systemimage vendorimage simg2img
 set -u
 
 PRODUCT_OUT="${LINEAGE_DIR}/out/target/product/vita"
@@ -44,7 +49,8 @@ for img in system.img vendor.img; do
         echo "ERROR: Expected ${PRODUCT_OUT}/${img} was not produced!"
         exit 1
     fi
-    cp "${PRODUCT_OUT}/${img}" "${ANDROID_OUT}/${img}"
+    "${LINEAGE_DIR}/out/host/linux-x86/bin/simg2img" "${PRODUCT_OUT}/${img}" "${ANDROID_OUT}/${img}" 2>/dev/null || \
+        cp "${PRODUCT_OUT}/${img}" "${ANDROID_OUT}/${img}"
     sha256sum "${ANDROID_OUT}/${img}" > "${ANDROID_OUT}/${img}.sha256"
 done
 
