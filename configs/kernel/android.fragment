@@ -126,3 +126,9 @@ CONFIG_PM_WAKELOCKS=y
 CONFIG_PM_AUTOSLEEP=y
 CONFIG_PSTORE=y
 CONFIG_PSTORE_RAM=y
+
+# Defer Marvell SD8787 Bluetooth SDIO driver until Phase 3 BT HAL bring-up.
+# Probing btmrvl_sdio without BT firmware init causes 110s timeouts that wedge
+# mwifiex_sdio on the shared Marvell 88W8787 combo chip.
+# CONFIG_BT_MRVL is not set
+# CONFIG_BT_MRVL_SDIO is not set

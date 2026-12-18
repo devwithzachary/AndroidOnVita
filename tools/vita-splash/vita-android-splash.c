@@ -33,6 +33,7 @@ static int g_scr_h = 544;
 
 static volatile sig_atomic_t g_running = 1;
 static int g_fb_fd = -1;
+static int g_dev_fd = -1;
 static uint8_t *g_fb_mem = NULL;
 static long g_fb_map_size = 0;
 static struct fb_var_screeninfo g_vinfo;
@@ -190,17 +191,26 @@ static void fb_present_band(int y_start, int y_end) {
 
 /* Returns 1 if EXIT was requested, 0 otherwise */
 static int read_status_msg(char *out, size_t len) {
-  FILE *f = fopen(SPLASH_MSG_PATH, "r");
-  if (!f) {
+  if (!out || len == 0) return 0;
+  int fd = (g_dev_fd >= 0) ? openat(g_dev_fd, "vita-splash.msg", O_RDONLY)
+                           : open(SPLASH_MSG_PATH, O_RDONLY);
+  if (fd < 0) {
     snprintf(out, len, "Starting Android...");
     return 0;
   }
-  if (!fgets(out, (int)len, f)) {
+  ssize_t r = read(fd, out, len - 1);
+  close(fd);
+  if (r <= 0) {
     snprintf(out, len, "Starting Android...");
+    return 0;
   }
-  fclose(f);
-  size_t n = strlen(out);
-  while (n > 0 && (out[n - 1] == '\n' || out[n - 1] == '\r')) out[--n] = '\0';
+  out[r] = '\0';
+  for (ssize_t i = 0; i < r; i++) {
+    if (out[i] == '\n' || out[i] == '\r') {
+      out[i] = '\0';
+      break;
+    }
+  }
   if (strncmp(out, "EXIT", 4) == 0) {
     return 1;
   }
@@ -280,6 +290,7 @@ int main(void) {
     return 1;
   }
   fb_fill_surface();
+  g_dev_fd = open("/dev", O_RDONLY | O_DIRECTORY);
 
   int input_fds[8];
   int input_cnt = open_input_fds(input_fds, 8);
@@ -350,6 +361,7 @@ int main(void) {
   }
 
   for (int i = 0; i < input_cnt; i++) close(input_fds[i]);
+  if (g_dev_fd >= 0) close(g_dev_fd);
   munmap(g_fb_mem, (size_t)g_fb_map_size);
   free(g_backbuf);
   close(g_fb_fd);

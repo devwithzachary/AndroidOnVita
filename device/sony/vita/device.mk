@@ -32,7 +32,36 @@ PRODUCT_PROPERTY_OVERRIDES += \
     service.adb.tcp.port=5555 \
     persist.adb.tcp.port=5555 \
     ro.adb.secure=0 \
-    persist.sys.usb.config=adb
+    persist.sys.usb.config=adb \
+    persist.sys.strictmode.disable=true \
+    ro.statsd.enable=false \
+    persist.traced.enable=0 \
+    dalvik.vm.minidebuginfo=false \
+    dalvik.vm.dex2oat-minidebuginfo=false \
+    debug.atrace.tags.enableflags=0 \
+    pm.dexopt.first-boot=speed-profile \
+    pm.dexopt.install=speed \
+    pm.dexopt.bg-dexopt=speed \
+    pm.dexopt.shared=speed-profile
+
+# Pre-compile user-facing system apps to native ARMv7 AOT code (avoid JIT/quicken lag at 444 MHz)
+PRODUCT_DEXPREOPT_SPEED_APPS += \
+    Settings \
+    LatinIME \
+    DocumentsUI \
+    DeskClock \
+    LineageParts \
+    ExactCalculator \
+    PackageInstaller \
+    PermissionController \
+    Gallery2 \
+    Jelly \
+    Eleven \
+    Terminal \
+    Contacts \
+    Etar \
+    LineageSettingsProvider \
+    SettingsProvider
 
 # Stage 2a/2b Graphics (SGX543 EGL/GLES + hwcomposer.vita + SwiftShader fallback)
 PRODUCT_PACKAGES += \

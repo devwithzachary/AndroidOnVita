@@ -124,6 +124,12 @@ struct VitaLayer {
     buffer_handle_t buffer = nullptr;
     int acquireFence = -1;
     CachedTextureBo texBo;
+    bool bufferDirty = true;
+    bool texBoValid = false;
+    uint32_t texFmt = VITA_TEX_FMT_ABGR8888;
+    bool damageValid = false;
+    bool damageEmpty = false;
+    hwc_rect_t damageRect{0, 0, 0, 0};
 };
 
 class VitaHwcDevice {
@@ -173,6 +179,8 @@ public:
         if (mVsyncThread.joinable()) {
             mVsyncThread.join();
         }
+
+        waitPendingFlip();
 
         std::lock_guard<std::mutex> lk(mLock);
         for (auto& kv : mLayers) {
@@ -358,6 +366,60 @@ public:
         }
         mClientTarget = target;
         mClientFence = acquireFence;
+        mClientDirty = true;
+        return HWC2_ERROR_NONE;
+    }
+
+    int32_t setLayerBuffer(hwc2_display_t display, hwc2_layer_t layerId,
+                           buffer_handle_t buffer, int32_t acquireFence) {
+        if (display != kPrimaryDisplayId) return HWC2_ERROR_BAD_DISPLAY;
+        std::lock_guard<std::mutex> lk(mLock);
+        VitaLayer* l = findLayerLocked(layerId);
+        if (!l) {
+            if (acquireFence >= 0) close(acquireFence);
+            return HWC2_ERROR_BAD_LAYER;
+        }
+        if (l->acquireFence >= 0) close(l->acquireFence);
+        l->buffer = buffer;
+        l->acquireFence = acquireFence;
+        l->bufferDirty = true;
+        return HWC2_ERROR_NONE;
+    }
+
+    int32_t setLayerSurfaceDamage(hwc2_display_t display, hwc2_layer_t layerId,
+                                  hwc_region_t damage) {
+        if (display != kPrimaryDisplayId) return HWC2_ERROR_BAD_DISPLAY;
+        std::lock_guard<std::mutex> lk(mLock);
+        VitaLayer* l = findLayerLocked(layerId);
+        if (!l) return HWC2_ERROR_BAD_LAYER;
+        if (damage.numRects == 0 || !damage.rects) {
+            l->damageValid = false;
+            l->damageEmpty = false;
+        } else if (damage.numRects == 1 &&
+                   damage.rects[0].left == 0 && damage.rects[0].top == 0 &&
+                   damage.rects[0].right == 0 && damage.rects[0].bottom == 0) {
+            l->damageValid = true;
+            l->damageEmpty = true;
+        } else {
+            bool hasNonEmpty = false;
+            hwc_rect_t u{0, 0, 0, 0};
+            for (size_t i = 0; i < damage.numRects; ++i) {
+                const hwc_rect_t& r = damage.rects[i];
+                if (r.right <= r.left || r.bottom <= r.top) continue;
+                if (!hasNonEmpty) {
+                    u = r;
+                    hasNonEmpty = true;
+                } else {
+                    u.left = std::min(u.left, r.left);
+                    u.top = std::min(u.top, r.top);
+                    u.right = std::max(u.right, r.right);
+                    u.bottom = std::max(u.bottom, r.bottom);
+                }
+            }
+            l->damageValid = true;
+            l->damageEmpty = !hasNonEmpty;
+            l->damageRect = u;
+        }
         return HWC2_ERROR_NONE;
     }
 
@@ -563,13 +625,21 @@ public:
         };
 
         if (hasClientLayers && canComposeBuffer(mClientTarget)) {
-            uint32_t texFmt = VITA_TEX_FMT_ABGR8888;
-            if (uploadBufferToBo(mClientTarget, mClientTexBo, &texFmt)) {
+            bool ok = true;
+            if (mClientDirty || !mClientTexValid) {
+                const hwc_rect_t noDamage{0, 0, 0, 0};
+                ok = uploadBufferToBo(mClientTarget, mClientTexBo, &mClientTexValid,
+                                      &mClientTexFmt, false, false, noDamage);
+                if (ok) {
+                    mClientDirty = false;
+                }
+            }
+            if (ok && mClientTexValid) {
                 const float frag[4] = {1.0f, 1.0f, 1.0f, 1.0f};
                 emitQuad(0.0f, 0.0f, static_cast<float>(mWidth), static_cast<float>(mHeight),
                          0.0f, 0.0f, 1.0f, 1.0f,
                          1.0f, 1.0f, 1.0f, 1.0f,
-                         &mClientTexBo, texFmt,
+                         &mClientTexBo, mClientTexFmt,
                          VITA_3D_CMD_TEXTURE_EN | VITA_3D_CMD_TEX_LINEAR | VITA_3D_CMD_TEX_CLAMP,
                          frag);
             }
@@ -604,10 +674,17 @@ public:
 
             if (layer->validatedType == HWC2_COMPOSITION_DEVICE &&
                 canComposeBuffer(layer->buffer)) {
-                uint32_t texFmt = VITA_TEX_FMT_ABGR8888;
-                if (!uploadBufferToBo(layer->buffer, layer->texBo, &texFmt)) {
-                    continue;
+                if (layer->bufferDirty || !layer->texBoValid) {
+                    if (!uploadBufferToBo(layer->buffer, layer->texBo, &layer->texBoValid,
+                                          &layer->texFmt, layer->damageValid, layer->damageEmpty,
+                                          layer->damageRect)) {
+                        continue;
+                    }
+                    layer->bufferDirty = false;
+                    layer->damageValid = false;
+                    layer->damageEmpty = false;
                 }
+                const uint32_t texFmt = layer->texFmt;
 
                 const float tw = static_cast<float>(layer->texBo.width);
                 const float th = static_cast<float>(layer->texBo.height);
@@ -658,6 +735,8 @@ public:
                          &layer->texBo, texFmt, flags, frag);
             }
         }
+
+        waitPendingFlip();
 
         if (!cmds.empty()) {
             struct drm_vita_submit_3d submit{};
@@ -726,6 +805,10 @@ private:
     buffer_handle_t mClientTarget = nullptr;
     int mClientFence = -1;
     CachedTextureBo mClientTexBo;
+    bool mClientDirty = true;
+    bool mClientTexValid = false;
+    uint32_t mClientTexFmt = VITA_TEX_FMT_ABGR8888;
+    bool mFlipPending = false;
 
     std::mutex mVsyncMutex;
     std::condition_variable mVsyncCv;
@@ -890,6 +973,19 @@ private:
         xioctl(mDrmFd, DRM_IOCTL_VITA_PTLA_FILL, &pf);
     }
 
+    void waitPendingFlip() {
+        if (!mFlipPending || mDrmFd < 0) return;
+        struct pollfd pfd{};
+        pfd.fd = mDrmFd;
+        pfd.events = POLLIN;
+        if (poll(&pfd, 1, 100) > 0 && (pfd.revents & POLLIN)) {
+            uint8_t evBuf[256];
+            ssize_t n = read(mDrmFd, evBuf, sizeof(evBuf));
+            (void)n;
+        }
+        mFlipPending = false;
+    }
+
     void flipScanout(int backIdx) {
         if (!mCrtcSet) {
             struct drm_mode_crtc crtc{};
@@ -922,14 +1018,7 @@ private:
         flip.flags = DRM_MODE_PAGE_FLIP_EVENT;
         flip.user_data = static_cast<uint64_t>(backIdx);
         if (xioctl(mDrmFd, DRM_IOCTL_MODE_PAGE_FLIP, &flip) == 0) {
-            struct pollfd pfd{};
-            pfd.fd = mDrmFd;
-            pfd.events = POLLIN;
-            if (poll(&pfd, 1, 100) > 0 && (pfd.revents & POLLIN)) {
-                uint8_t evBuf[256];
-                ssize_t n = read(mDrmFd, evBuf, sizeof(evBuf));
-                (void)n;
-            }
+            mFlipPending = true;
             mFrontIdx = backIdx;
             return;
         }
@@ -1001,7 +1090,9 @@ private:
         return true;
     }
 
-    bool uploadBufferToBo(buffer_handle_t buf, CachedTextureBo& bo, uint32_t* outTexFmt) {
+    bool uploadBufferToBo(buffer_handle_t buf, CachedTextureBo& bo, bool* ioTexValid,
+                          uint32_t* outTexFmt, bool damageValid, bool damageEmpty,
+                          const hwc_rect_t& damageRect) {
         const auto* hnd = reinterpret_cast<const private_handle_t*>(buf);
         const uint32_t bpp = bytesPerPixelForFormat(hnd->format);
         if (bpp == 0U || hnd->fd < 0) return false;
@@ -1009,7 +1100,43 @@ private:
         const uint32_t w = static_cast<uint32_t>(hnd->width);
         const uint32_t h = static_cast<uint32_t>(hnd->height);
         const uint32_t srcStride = static_cast<uint32_t>(hnd->stride) * bpp;
+        const uint32_t prevHandle = bo.handle;
         if (!ensureTextureBo(bo, w, h, bpp)) return false;
+        if (bo.handle != prevHandle) {
+            *ioTexValid = false;
+        }
+
+        if (hnd->format == HAL_PIXEL_FORMAT_RGB_565) {
+            *outTexFmt = VITA_PTLA_FMT_RGB565;
+        } else if (hnd->format == HAL_PIXEL_FORMAT_BGRA_8888) {
+            *outTexFmt = VITA_PTLA_FMT_ARGB8888;
+        } else {
+            *outTexFmt = VITA_TEX_FMT_ABGR8888;
+        }
+
+        if (*ioTexValid && damageValid && damageEmpty) {
+            return true;
+        }
+
+        uint32_t ux = 0U;
+        uint32_t uy = 0U;
+        uint32_t uw = w;
+        uint32_t uh = h;
+        if (*ioTexValid && damageValid) {
+            const int32_t iw = static_cast<int32_t>(w);
+            const int32_t ih = static_cast<int32_t>(h);
+            const int32_t cx0 = std::max<int32_t>(0, std::min<int32_t>(damageRect.left, iw));
+            const int32_t cy0 = std::max<int32_t>(0, std::min<int32_t>(damageRect.top, ih));
+            const int32_t cx1 = std::max<int32_t>(0, std::min<int32_t>(damageRect.right, iw));
+            const int32_t cy1 = std::max<int32_t>(0, std::min<int32_t>(damageRect.bottom, ih));
+            if (cx1 <= cx0 || cy1 <= cy0) {
+                return true;
+            }
+            ux = static_cast<uint32_t>(cx0);
+            uy = static_cast<uint32_t>(cy0);
+            uw = static_cast<uint32_t>(cx1 - cx0);
+            uh = static_cast<uint32_t>(cy1 - cy0);
+        }
 
         void* srcMap = mmap(nullptr, static_cast<size_t>(hnd->size), PROT_READ, MAP_SHARED,
                             hnd->fd, 0);
@@ -1021,14 +1148,20 @@ private:
         const uint32_t uploadFmt = (bpp == 2U) ? VITA_PTLA_FMT_RGB565 : VITA_PTLA_FMT_ARGB8888;
         bool uploaded = false;
         if (!bo.is_dram) {
+            const uint8_t* srcRect = static_cast<const uint8_t*>(srcMap) +
+                                     static_cast<size_t>(uy) * srcStride +
+                                     static_cast<size_t>(ux) * bpp;
             struct drm_vita_ptla_upload up{};
-            up.src_ptr = reinterpret_cast<uint64_t>(srcMap);
+            up.src_ptr = reinterpret_cast<uint64_t>(srcRect);
             up.dst_handle = bo.handle;
+            up.dst_offset = 0;
             up.src_stride = srcStride;
             up.dst_stride = bo.tex_stride;
             up.fmt = uploadFmt;
-            up.width = w;
-            up.height = h;
+            up.dx = ux;
+            up.dy = uy;
+            up.width = uw;
+            up.height = uh;
             if (xioctl(mDrmFd, DRM_IOCTL_VITA_PTLA_UPLOAD, &up) == 0) {
                 uploaded = true;
             }
@@ -1040,9 +1173,11 @@ private:
             if (dstMap != MAP_FAILED) {
                 const uint8_t* srcBytes = static_cast<const uint8_t*>(srcMap);
                 uint8_t* dstBytes = static_cast<uint8_t*>(dstMap);
-                const uint32_t rowBytes = w * bpp;
-                for (uint32_t y = 0; y < h; ++y) {
-                    memcpy(dstBytes + y * bo.tex_stride, srcBytes + y * srcStride, rowBytes);
+                const uint32_t rowBytes = uw * bpp;
+                const size_t colOff = static_cast<size_t>(ux) * bpp;
+                for (uint32_t y = uy; y < uy + uh; ++y) {
+                    memcpy(dstBytes + static_cast<size_t>(y) * bo.tex_stride + colOff,
+                           srcBytes + static_cast<size_t>(y) * srcStride + colOff, rowBytes);
                 }
                 munmap(dstMap, static_cast<size_t>(bo.size));
                 uploaded = true;
@@ -1052,13 +1187,7 @@ private:
         munmap(srcMap, static_cast<size_t>(hnd->size));
         if (!uploaded) return false;
 
-        if (hnd->format == HAL_PIXEL_FORMAT_RGB_565) {
-            *outTexFmt = VITA_PTLA_FMT_RGB565;
-        } else if (hnd->format == HAL_PIXEL_FORMAT_BGRA_8888) {
-            *outTexFmt = VITA_PTLA_FMT_ARGB8888;
-        } else {
-            *outTexFmt = VITA_TEX_FMT_ABGR8888;
-        }
+        *ioTexValid = true;
         return true;
     }
 
@@ -1257,22 +1386,12 @@ static int32_t hook_setCursorPosition(hwc2_device_t*, hwc2_display_t disp, hwc2_
 
 static int32_t hook_setLayerBuffer(hwc2_device_t* d, hwc2_display_t disp, hwc2_layer_t layerId,
                                    buffer_handle_t buffer, int32_t acquireFence) {
-    if (disp != kPrimaryDisplayId) return HWC2_ERROR_BAD_DISPLAY;
-    VitaLayer* l = toDev(d)->findLayerLocked(layerId);
-    if (!l) {
-        if (acquireFence >= 0) close(acquireFence);
-        return HWC2_ERROR_BAD_LAYER;
-    }
-    if (l->acquireFence >= 0) close(l->acquireFence);
-    l->buffer = buffer;
-    l->acquireFence = acquireFence;
-    return HWC2_ERROR_NONE;
+    return toDev(d)->setLayerBuffer(disp, layerId, buffer, acquireFence);
 }
 
-static int32_t hook_setLayerSurfaceDamage(hwc2_device_t*, hwc2_display_t disp, hwc2_layer_t,
-                                          hwc_region_t) {
-    if (disp != kPrimaryDisplayId) return HWC2_ERROR_BAD_DISPLAY;
-    return HWC2_ERROR_NONE;
+static int32_t hook_setLayerSurfaceDamage(hwc2_device_t* d, hwc2_display_t disp,
+                                          hwc2_layer_t layerId, hwc_region_t damage) {
+    return toDev(d)->setLayerSurfaceDamage(disp, layerId, damage);
 }
 
 static int32_t hook_setLayerBlendMode(hwc2_device_t* d, hwc2_display_t disp,
