@@ -10,6 +10,10 @@
 
 A dedicated port of **Android 8.1 Oreo (Go Edition)** for hacked PlayStation Vita consoles ([HENlo](https://vita.hacks.guide/using-henlo) / HENkaku / Enso 3.60 & 3.65) and PlayStation TV, powered by the **Linux 6.12 kernel and clean-room hardware drivers** developed in **[LinuxOnVita](https://github.com/devwithzachary/LinuxOnVita)**.
 
+<p align="center">
+  <img src="docs/images/vita_running_android.png" alt="PlayStation Vita 1000 running AndroidOnVita v0.1.0" width="760">
+</p>
+
 > [!IMPORTANT]
 > **Project Status: `v0.1.0` Released (Android 8.1 Go / LineageOS 15.1)**
 > `AndroidOnVita v0.1.0` boots **LineageOS 15.1 / Android 8.1 Oreo Go Edition (API 27)** on physical PS Vita 1000 hardware with Linux 6.12, `hwcomposer.vita` (HWC2), **zero-copy CDRAM `DRM_PRIME` graphics** (`libEGL_vita.so` GLES 2.0 + `gralloc.default` + `hwcomposer.vita`, measured at **24 ms median launcher** and **53 ms median SystemUI** frame times), Marvell SD8787 Wi-Fi, Wi-Fi ADB, native TinyALSA audio (`WM1803E` + HDMI), Syscon battery reporting, OLED/LCD sleep and lights HALs, CPUFreq power HAL, pre-installed **F-Droid**, and **optional microG**. Initial Android 10 Go bring-up is preserved in [archive/android-10-go/](archive/android-10-go/README.md).
