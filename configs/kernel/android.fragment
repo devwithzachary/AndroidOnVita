@@ -1,4 +1,4 @@
-# Android 10 (API 29) Go Edition kernel config fragment for Linux 6.12 on PS Vita
+# Android 8.1 Oreo (API 27) Go Edition kernel config fragment for Linux 6.12 on PS Vita
 # Layered on top of LinuxOnVita's vita_defconfig via scripts/kconfig/merge_config.sh
 
 # Binder IPC & BinderFS
@@ -39,7 +39,7 @@ CONFIG_SECURITY_SELINUX_DEVELOP=y
 CONFIG_AUDIT=y
 CONFIG_LSM="selinux,yama,loadpin,safesetid,integrity"
 
-# eBPF, IPv6 & Netfilter (required by Android 10 bpfloader and netd)
+# eBPF, IPv6 & Netfilter (used by Android netd and optional future compatibility)
 CONFIG_BPF=y
 CONFIG_BPF_SYSCALL=y
 CONFIG_BPF_JIT=y
@@ -127,7 +127,7 @@ CONFIG_PM_AUTOSLEEP=y
 CONFIG_PSTORE=y
 CONFIG_PSTORE_RAM=y
 
-# Defer Marvell SD8787 Bluetooth SDIO driver until Phase 3 BT HAL bring-up.
+# Defer Marvell SD8787 Bluetooth SDIO driver until Bluetooth HCI HAL bring-up.
 # Probing btmrvl_sdio without BT firmware init causes 110s timeouts that wedge
 # mwifiex_sdio on the shared Marvell 88W8787 combo chip.
 # CONFIG_BT_MRVL is not set

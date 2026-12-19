@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <manifest>
     <!-- Local manifests for AndroidOnVita (LineageOS 15.1 / Android 8.1 Go) -->
-    <!-- Additional hardware/HAL or microG prebuilt repos will be added here in Phases 2-4. -->
+    <!-- Additional hardware/HAL repos can be declared here. -->
 </manifest>

@@ -1,2 +1,3 @@
 # Android fstab for PlayStation Vita (System-as-Root + 384 MB zRAM)
+/dev/block/loop1    /data    ext4    noatime,nosuid,nodev    defaults
 /dev/block/zram0    none    swap    defaults    zramsize=402653184

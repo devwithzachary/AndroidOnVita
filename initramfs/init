@@ -157,9 +157,9 @@ if [ -f /mnt/vita/android/system.img ] && [ ! -f /mnt/vita/android/recovery.flag
 
         if [ ! -f /mnt/vita/android/userdata.img ] || [ ! -f /mnt/vita/android/.userdata_ext4 ]; then
             printf 'Preparing Android data storage...\n' > /dev/vita-splash.msg
-            echo "Creating 512 MB journaled ext4 userdata.img..."
+            echo "Creating 2048 MB journaled ext4 userdata.img..."
             rm -f /mnt/vita/android/userdata.img
-            dd if=/dev/zero of=/mnt/vita/android/userdata.img bs=1M count=512 2>/dev/null
+            dd if=/dev/zero of=/mnt/vita/android/userdata.img bs=1M count=2048 2>/dev/null
             /sbin/mke2fs -t ext4 -j -F -O ^metadata_csum -L userdata /mnt/vita/android/userdata.img >/dev/null 2>&1 || \
                 echo "WARN: mke2fs userdata.img failed"
             touch /mnt/vita/android/.userdata_ext4
@@ -175,7 +175,7 @@ if [ -f /mnt/vita/android/system.img ] && [ ! -f /mnt/vita/android/recovery.flag
 
         if [ -f /mnt/vita/android/userdata.img ]; then
             mkdir -p /newroot/data
-            mount -t ext4 -o rw,noatime,barrier=1,data=ordered,loop /mnt/vita/android/userdata.img /newroot/data || \
+            mount -t ext4 -o rw,noatime,nodiratime,barrier=0,commit=60,data=writeback,loop /mnt/vita/android/userdata.img /newroot/data || \
                 echo "WARN: Failed to mount userdata.img"
         fi
 
@@ -195,18 +195,12 @@ if [ -f /mnt/vita/android/system.img ] && [ ! -f /mnt/vita/android/recovery.flag
         fi
 
         if [ -f /mnt/vita/android/cache.img ]; then
-            if [ -x /newroot/init ]; then
-                mkdir -p /newroot/cache
-                mount -t ext4 -o rw,noatime,barrier=1,data=ordered,loop /mnt/vita/android/cache.img /newroot/cache || \
-                    echo "WARN: Failed to mount cache.img"
-            else
-                mkdir -p /newroot/data/cache
-                mount -t ext4 -o rw,noatime,barrier=1,data=ordered,loop /mnt/vita/android/cache.img /newroot/data/cache || \
-                    echo "WARN: Failed to mount cache.img"
-            fi
+            mkdir -p /newroot/cache
+            mount -t ext4 -o rw,noatime,nodiratime,barrier=0,commit=60,data=writeback,loop /mnt/vita/android/cache.img /newroot/cache || \
+                echo "WARN: Failed to mount cache.img"
         fi
 
-        if [ -x /newroot/init ] || [ -x /newroot/system/bin/init ]; then
+        if [ -x /newroot/init ]; then
             echo "Preparing Android init mounts..."
             mkdir -p /dev/socket
             [ -c /dev/null ] || mknod -m 666 /dev/null c 1 3
@@ -219,10 +213,8 @@ if [ -f /mnt/vita/android/system.img ] && [ ! -f /mnt/vita/android/recovery.flag
             mkdir -p /sys/fs/selinux
             mount -t selinuxfs selinuxfs /sys/fs/selinux 2>/dev/null || true
 
-            mkdir -p /newroot/mnt /newroot/apex /newroot/debug_ramdisk
+            mkdir -p /newroot/mnt
             mount -t tmpfs tmpfs /newroot/mnt 2>/dev/null || true
-            mount -t tmpfs tmpfs /newroot/apex 2>/dev/null || true
-            mount -t tmpfs tmpfs /newroot/debug_ramdisk 2>/dev/null || true
 
             chmod 0440 /proc/cmdline 2>/dev/null || true
             mount -o remount,hidepid=2,gid=3009 /proc 2>/dev/null || true
@@ -244,11 +236,7 @@ if [ -f /mnt/vita/android/system.img ] && [ ! -f /mnt/vita/android/recovery.flag
             export PATH=/sbin:/system/sbin:/system/bin:/system/xbin:/odm/bin:/vendor/bin:/vendor/xbin
             echo 3 > /proc/sys/kernel/printk 2>/dev/null || true
             echo 0 > /sys/class/graphics/fbcon/cursor_blink 2>/dev/null || true
-            if [ -x /newroot/init ]; then
-                exec switch_root /newroot /init
-            else
-                exec switch_root /newroot /system/bin/init selinux_setup
-            fi
+            exec switch_root /newroot /init
         else
             echo "ERROR: Android init not found or not executable"
         fi

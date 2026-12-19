@@ -9,7 +9,6 @@ PRODUCT_SHIPPING_API_LEVEL := 27
 # Android 8.1 Go low-RAM tuning, SGX543 GLES, and Wi-Fi ADB
 PRODUCT_PROPERTY_OVERRIDES += \
     ro.config.low_ram=true \
-    ro.config.avoid_gfx_accel=true \
     ro.lmk.medium=700 \
     ro.vendor.qti.sys.fw.bg_apps_limit=4 \
     dalvik.vm.madvise-random=true \
@@ -81,26 +80,33 @@ PRODUCT_PACKAGES += \
     gatekeeper.default \
     android.hardware.power@1.0-impl \
     android.hardware.power@1.0-service \
+    power.vita \
+    android.hardware.light@2.0-impl \
+    android.hardware.light@2.0-service \
+    lights.vita \
     android.hardware.drm@1.0-impl \
-    android.hardware.drm@1.0-service
+    android.hardware.drm@1.0-service \
+    FDroid
 
-# Audio stub for Phase 1C/2a (TinyALSA HAL arrives in Phase 3)
+# Native TinyALSA Audio HAL (WM1803E + Kermit I2S / HDMI)
 PRODUCT_PACKAGES += \
     android.hardware.audio@2.0-impl \
     android.hardware.audio@2.0-service \
     android.hardware.audio.effect@2.0-impl \
-    audio.primary.default \
+    audio.primary.vita \
     audio.r_submix.default
 
 PRODUCT_COPY_FILES += \
     frameworks/av/services/audiopolicy/config/audio_policy_configuration_generic.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_configuration.xml \
-    frameworks/av/services/audiopolicy/config/primary_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/primary_audio_policy_configuration.xml \
+    $(LOCAL_PATH)/audio/primary_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/primary_audio_policy_configuration.xml \
     frameworks/av/services/audiopolicy/config/r_submix_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/r_submix_audio_policy_configuration.xml \
     frameworks/av/services/audiopolicy/config/audio_policy_volumes.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_volumes.xml \
     frameworks/av/services/audiopolicy/config/default_volume_tables.xml:$(TARGET_COPY_OUT_VENDOR)/etc/default_volume_tables.xml \
     $(LOCAL_PATH)/media_codecs.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs.xml \
     frameworks/av/media/libstagefright/data/media_codecs_google_audio.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs_google_audio.xml \
-    frameworks/av/media/libstagefright/data/media_codecs_google_video_le.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs_google_video_le.xml
+    frameworks/av/media/libstagefright/data/media_codecs_google_video_le.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs_google_video_le.xml \
+    $(LOCAL_PATH)/seccomp/mediaextractor.policy:$(TARGET_COPY_OUT_VENDOR)/etc/seccomp_policy/mediaextractor.policy \
+    $(LOCAL_PATH)/seccomp/mediacodec.policy:$(TARGET_COPY_OUT_VENDOR)/etc/seccomp_policy/mediacodec.policy
 
 # Wireless
 PRODUCT_PACKAGES += \
@@ -121,7 +127,7 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/firmware/mrvl/sd8787_uapsta.bin:$(TARGET_COPY_OUT_VENDOR)/firmware/mrvl/sd8787_uapsta.bin
 
 # Handheld / Wi-Fi tablet hardware feature declarations (no telephony)
-# Bluetooth XMLs are deferred until Phase 3 brings up the Bluetooth HCI HAL.
+# Bluetooth XMLs are deferred until Bluetooth HCI HAL bring-up.
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.touchscreen.multitouch.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.touchscreen.multitouch.xml \
     frameworks/native/data/etc/android.hardware.wifi.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.wifi.xml \

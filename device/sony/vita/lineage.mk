@@ -1,3 +1,6 @@
+# Disable ADB RSA authorization prompt for early bring-up (must precede common.mk)
+PRODUCT_SYSTEM_DEFAULT_PROPERTIES += ro.adb.secure=0
+
 # Override go_defaults_common.mk handheld_core_hardware.xml before inheriting it
 # so missing Phase 3 HALs (such as Bluetooth) do not crash-loop during boot.
 PRODUCT_COPY_FILES += \

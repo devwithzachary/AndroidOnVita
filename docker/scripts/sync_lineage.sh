@@ -28,4 +28,7 @@ fi
 echo "Running repo sync..."
 repo sync -c --no-clone-bundle --no-tags --force-sync -j8
 
+echo "Applying AndroidOnVita LineageOS patches..."
+"${BUILD_DIR}/scripts/apply_lineage_patches.sh"
+
 echo "=== LineageOS 15.1 Sync Complete ==="

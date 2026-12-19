@@ -92,6 +92,8 @@ typedef struct {
   int payload_present;
   int loader_present;
   int wifi_present;
+  int system_img_present;
+  int vendor_img_present;
   int version_mismatch;
   char installed_version[32];
 } MountFileStatus;
@@ -360,6 +362,12 @@ static void check_mount_files(const char *mount, MountFileStatus *status) {
   snprintf(path, sizeof(path), "%sandroid/wpa_supplicant.conf", mount);
   status->wifi_present = file_exists(path);
 
+  snprintf(path, sizeof(path), "%sandroid/system.img", mount);
+  status->system_img_present = file_exists(path);
+
+  snprintf(path, sizeof(path), "%sandroid/vendor.img", mount);
+  status->vendor_img_present = file_exists(path);
+
   snprintf(status->installed_version, sizeof(status->installed_version), "v1.x / legacy");
   snprintf(path, sizeof(path), "%sandroid/.vpk_version", mount);
   SceUID vfd = sceIoOpen(path, SCE_O_RDONLY, 0);
@@ -554,7 +562,7 @@ static void draw_wizard_install_step(const char *mount, int cur_idx, int total, 
   gui_draw_md3_card(&r_prog, MD3_RADIUS_LG, MD3_DARK_SURFACE_CONTAINER, MD3_DARK_OUTLINE_VARIANT, 1);
 
   char hdr_buf[128];
-  snprintf(hdr_buf, sizeof(hdr_buf), "Installing Android 6.12 to %sandroid/", mount);
+  snprintf(hdr_buf, sizeof(hdr_buf), "Installing Android 8.1 to %sandroid/", mount);
   gui_draw_md3_text(42, 148, hdr_buf, MD3_DARK_ON_SURFACE, MD3_FONT_TITLE_MD);
 
   char pct_buf[16];
@@ -1078,7 +1086,7 @@ static void view_boot_log(void) {
   }
 
   if (fd < 0) {
-    draw_progress_modal("BOOT LOG NOT FOUND", "No boot_debug.log found on ux0: or ur0:.", 0.0f, "Launch Linux via Debug Boot to generate a log.", "TAP SCREEN OR PRESS CROSS TO RETURN");
+    draw_progress_modal("BOOT LOG NOT FOUND", "No boot_debug.log found on ux0: or ur0:.", 0.0f, "Launch Android via Debug Boot to generate a log.", "TAP SCREEN OR PRESS CROSS TO RETURN");
     sceKernelDelayThread(400 * 1000);
     wait_button_press(SCE_CTRL_CROSS | SCE_CTRL_START | SCE_CTRL_CIRCLE);
     return;
@@ -1090,7 +1098,7 @@ static void view_boot_log(void) {
   sceIoClose(fd);
 
   if (rd <= 0) {
-    draw_progress_modal("BOOT LOG EMPTY", "Log file is 0 bytes.", 0.0f, "Launch Linux to generate diagnostic entries.", "TAP SCREEN OR PRESS CROSS TO RETURN");
+    draw_progress_modal("BOOT LOG EMPTY", "Log file is 0 bytes.", 0.0f, "Launch Android to generate diagnostic entries.", "TAP SCREEN OR PRESS CROSS TO RETURN");
     sceKernelDelayThread(400 * 1000);
     wait_button_press(SCE_CTRL_CROSS | SCE_CTRL_START | SCE_CTRL_CIRCLE);
     return;
@@ -1399,7 +1407,7 @@ static void boot_linux(const char *mount, int debug_mode) {
 
   if (critical_errors > 0) {
     debug_log_printf(COLOR_RED, "   [FAIL] Pre-flight halted with %d critical error(s)!\n", critical_errors);
-    draw_progress_modal("PRE-FLIGHT VALIDATION FAILED", "Required kernel or loader files missing.", 0.0f, "Check boot_debug.log or tap Install Linux.", "TAP SCREEN OR PRESS CROSS TO RETURN");
+    draw_progress_modal("PRE-FLIGHT VALIDATION FAILED", "Required kernel or loader files missing.", 0.0f, "Check boot_debug.log or tap Install Android.", "TAP SCREEN OR PRESS CROSS TO RETURN");
     debug_log_close();
     sceKernelDelayThread(400 * 1000);
     wait_button_press(SCE_CTRL_CROSS | SCE_CTRL_START | SCE_CTRL_CIRCLE);
@@ -1410,7 +1418,7 @@ static void boot_linux(const char *mount, int debug_mode) {
 
   if (debug_mode) {
     debug_log_printf(COLOR_YELLOW, "\nControls: [X] Proceed | [CIRCLE] Cancel\n");
-    draw_progress_modal("DEBUG BOOT: PRE-FLIGHT VERIFIED", "Diagnostic log recorded to boot_debug.log.", 1.0f, "Press CROSS to launch Linux, or CIRCLE to cancel.", "CROSS: LAUNCH  |  CIRCLE: CANCEL");
+    draw_progress_modal("DEBUG BOOT: PRE-FLIGHT VERIFIED", "Diagnostic log recorded to boot_debug.log.", 1.0f, "Press CROSS to launch Android, or CIRCLE to cancel.", "CROSS: LAUNCH  |  CIRCLE: CANCEL");
     uint32_t choice = wait_button_press(SCE_CTRL_CROSS | SCE_CTRL_CIRCLE | SCE_CTRL_START);
     if (choice & (SCE_CTRL_CIRCLE | SCE_CTRL_START)) {
       debug_log_close();
@@ -1548,7 +1556,7 @@ static void render_main_ui(const MountFileStatus *status, int installed, int has
   gui_draw_md3_text(36, 9, "AndroidOnVita", MD3_DARK_ON_SURFACE, MD3_FONT_TITLE_LG);
   int title_w = gui_measure_md3_text(MD3_FONT_TITLE_LG, "AndroidOnVita");
   gui_draw_md3_chip(36 + title_w + 12, 13, CURRENT_APP_VERSION, MD3_DARK_PRIMARY_CONTAINER, MD3_DARK_ON_PRIMARY_CONTAINER, MD3_RGBA(0, 0, 0, 0));
-  gui_draw_md3_text(36, 41, "PlayStation Vita Linux Launcher", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
+  gui_draw_md3_text(36, 41, "PlayStation Vita Android 8.1 Launcher", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
 
   gui_draw_md3_button(r_update, "Updates", NULL, "L", MD3_BTN_COMPACT_TONAL, pressed_btn == 6);
   gui_draw_md3_button(r_exit, "Exit", NULL, "START", MD3_BTN_COMPACT_TONAL, pressed_btn == 5);
@@ -1664,16 +1672,21 @@ static void render_main_ui(const MountFileStatus *status, int installed, int has
     char umsg[96];
     snprintf(umsg, sizeof(umsg), "%s installed -> %s bundled", status->installed_version, CURRENT_APP_VERSION);
     gui_draw_md3_text_clipped(528, 138, 386, umsg, MD3_DARK_ON_WARNING_CONTAINER, MD3_FONT_LABEL_SM);
+  } else if (installed && (!status->system_img_present || !status->vendor_img_present)) {
+    gui_draw_md3_card(&r_banner, MD3_RADIUS_MD, MD3_DARK_WARNING_CONTAINER, MD3_RGBA(0, 0, 0, 0), 0);
+    gui_draw_icon_status(506, 135, MD3_ICON_WARNING, MD3_DARK_WARNING, MD3_DARK_ON_WARNING);
+    gui_draw_md3_text(528, 115, "Android OS images needed", MD3_DARK_ON_WARNING_CONTAINER, MD3_FONT_TITLE_MD);
+    gui_draw_md3_text(528, 138, "Select Download OS or copy system + vendor images", MD3_DARK_ON_WARNING_CONTAINER, MD3_FONT_LABEL_SM);
   } else if (installed) {
     gui_draw_md3_card(&r_banner, MD3_RADIUS_MD, MD3_DARK_TERTIARY_CONTAINER, MD3_RGBA(0, 0, 0, 0), 0);
     gui_draw_icon_status(506, 135, MD3_ICON_CHECK, MD3_DARK_TERTIARY, MD3_DARK_ON_TERTIARY);
     gui_draw_md3_text(528, 115, "Ready to boot Android", MD3_DARK_ON_TERTIARY_CONTAINER, MD3_FONT_TITLE_MD);
-    gui_draw_md3_text(528, 138, "All required kernel and loader assets verified", MD3_DARK_ON_TERTIARY_CONTAINER, MD3_FONT_LABEL_SM);
+    gui_draw_md3_text(528, 138, "All required kernel and OS assets verified", MD3_DARK_ON_TERTIARY_CONTAINER, MD3_FONT_LABEL_SM);
   } else {
     gui_draw_md3_card(&r_banner, MD3_RADIUS_MD, MD3_DARK_WARNING_CONTAINER, MD3_RGBA(0, 0, 0, 0), 0);
     gui_draw_icon_status(506, 135, MD3_ICON_WARNING, MD3_DARK_WARNING, MD3_DARK_ON_WARNING);
     gui_draw_md3_text(528, 115, "Setup required", MD3_DARK_ON_WARNING_CONTAINER, MD3_FONT_TITLE_MD);
-    gui_draw_md3_text(528, 138, "Select Install Linux below to copy bundled files", MD3_DARK_ON_WARNING_CONTAINER, MD3_FONT_LABEL_SM);
+    gui_draw_md3_text(528, 138, "Select Install Android below to copy bundled files", MD3_DARK_ON_WARNING_CONTAINER, MD3_FONT_LABEL_SM);
   }
 
   /* Asset verification rows */
@@ -1699,10 +1712,11 @@ static void render_main_ui(const MountFileStatus *status, int installed, int has
       status->loader_present ? "Present" : "Missing",
       status->loader_present ? MD3_DARK_TERTIARY_CONTAINER : MD3_DARK_ERROR_CONTAINER,
       status->loader_present ? MD3_DARK_ON_TERTIARY_CONTAINER : MD3_DARK_ON_ERROR_CONTAINER },
-    { "Wi-Fi Config (wpa_supplicant)",
-      status->wifi_present ? "Configured" : "Template",
-      status->wifi_present ? MD3_DARK_TERTIARY_CONTAINER : MD3_DARK_WARNING_CONTAINER,
-      status->wifi_present ? MD3_DARK_ON_TERTIARY_CONTAINER : MD3_DARK_ON_WARNING_CONTAINER }
+    { "Android OS (system + vendor)",
+      (status->system_img_present && status->vendor_img_present) ? "Present" :
+      ((status->system_img_present || status->vendor_img_present) ? "Partial" : "Missing"),
+      (status->system_img_present && status->vendor_img_present) ? MD3_DARK_TERTIARY_CONTAINER : MD3_DARK_WARNING_CONTAINER,
+      (status->system_img_present && status->vendor_img_present) ? MD3_DARK_ON_TERTIARY_CONTAINER : MD3_DARK_ON_WARNING_CONTAINER }
   };
 
   for (int r = 0; r < 5; r++) {
@@ -1744,10 +1758,12 @@ static void render_main_ui(const MountFileStatus *status, int installed, int has
     gui_draw_md3_button(r_btn1, "Mount Drive", "Mount storage partition", "X", MD3_BTN_FILLED_WARNING, pressed_btn == 1);
   } else if (installed && status->version_mismatch) {
     gui_draw_md3_button(r_btn1, "Update & Boot", "Sync new boot files", "X", MD3_BTN_FILLED_WARNING, pressed_btn == 1);
+  } else if (installed && (!status->system_img_present || !status->vendor_img_present)) {
+    gui_draw_md3_button(r_btn1, "Download OS", "Fetch system + vendor", "X", MD3_BTN_FILLED_WARNING, pressed_btn == 1);
   } else if (installed) {
     gui_draw_md3_button(r_btn1, "Boot Android", "Launch Android 8.1", "X", MD3_BTN_FILLED_PRIMARY, pressed_btn == 1);
   } else {
-    gui_draw_md3_button(r_btn1, "Install Linux", "Copy files to target", "X", MD3_BTN_FILLED_PRIMARY, pressed_btn == 1);
+    gui_draw_md3_button(r_btn1, "Install Android", "Copy files to target", "X", MD3_BTN_FILLED_PRIMARY, pressed_btn == 1);
   }
 
   gui_draw_md3_button(r_btn2, "Debug Boot", "Verbose diagnostics", "[]", MD3_BTN_TONAL, pressed_btn == 2);
@@ -1958,6 +1974,8 @@ int main(int argc, char *argv[]) {
           } else {
             boot_linux(target_mount, 0);
           }
+        } else if (installed && (!status.system_img_present || !status.vendor_img_present)) {
+          download_android_images(target_mount);
         } else if (installed) {
           boot_linux(target_mount, 0);
         } else if (has_bundled) {
@@ -2116,6 +2134,8 @@ int main(int argc, char *argv[]) {
           } else {
             boot_linux(target_mount, 0);
           }
+        } else if (installed && (!status.system_img_present || !status.vendor_img_present)) {
+          download_android_images(target_mount);
         } else if (installed) {
           boot_linux(target_mount, 0);
         } else if (has_bundled) {

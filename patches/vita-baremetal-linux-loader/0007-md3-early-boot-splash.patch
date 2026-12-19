@@ -66,7 +66,7 @@
 +	draw_fill_screen(MD3_SURFACE);
 +	draw_rectangle(w / 2 - 22, cy - 104, 44, 8, is_error ? MD3_ERR_BG : MD3_PRIMARY);
 +	splash_draw_centered(cy - 80, 3, MD3_ON_SURFACE, "AndroidOnVita");
-+	splash_draw_centered(cy - 42, 2, MD3_ON_SURFACE_VAR, "PlayStation Vita - Android 10");
++	splash_draw_centered(cy - 42, 2, MD3_ON_SURFACE_VAR, "PlayStation Vita - Android 8.1");
 +
 +	draw_rectangle(track_x, track_y, track_w, track_h, MD3_TRACK);
 +	if (pct > 0)
@@ -135,7 +135,7 @@
  		}
  
  		LOG("Jumping to Linux!\n");
-+		splash_render(100, "Starting Android 10 kernel...", 0);
++		splash_render(100, "Starting Android 8.1 kernel...", 0);
  		asm volatile("dsb\n\tisb" ::: "memory");
  		((void (*)(int, int, uintptr_t))LINUX_LOAD_ADDR)(0, 0, DTB_LOAD_ADDR);
  
@@ -151,7 +151,7 @@
  	}
  
  	LOG("Jumping to Linux!\n");
-+	splash_render(100, "Starting Android 10 kernel...", 0);
++	splash_render(100, "Starting Android 8.1 kernel...", 0);
  
  	((void (*)(int, int, uintptr_t))LINUX_LOAD_ADDR)(0, 0, DTB_LOAD_ADDR);
  

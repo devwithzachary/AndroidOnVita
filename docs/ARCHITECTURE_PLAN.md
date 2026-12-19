@@ -1,6 +1,6 @@
 # AndroidOnVita Architecture Plan
 
-This document records the locked architectural decisions for `AndroidOnVita` before Phase 1 implementation begins (following `LinuxOnVita v2.0.0` completion).
+This document records the locked architectural decisions for `AndroidOnVita` implemented in `v0.1.0` and planned through `v1.0.0` (built on `LinuxOnVita v2.0.0+`).
 
 ---
 
@@ -23,9 +23,9 @@ This document records the locked architectural decisions for `AndroidOnVita` bef
 1. **Stage 2a - Fast Boot to UI (SwiftShader + `drm_hwcomposer`)**:
    - Bring up `SurfaceFlinger`, input, networking, audio, and battery telemetry first using **SwiftShader** (CPU OpenGL ES 2.0) + `drm_hwcomposer` (HWC2) over `vita-drm`.
    - Isolates Android framework/HAL issues from GPU driver porting.
-2. **Stage 2b - Hardware 3D & UI (PowerVR SGX543MP4+)**:
-   - Compile `LinuxOnVita`'s clean-room `libEGL` and `libGLESv2` against Android's Bionic libc.
-   - Implement `gralloc` over `vita-drm` CDRAM GEM buffers, `ANativeWindow` (`dequeueBuffer`/`queueBuffer`), and `EGL_ANDROID_native_fence_sync` (`sync_file`) for hardware-accelerated `SurfaceFlinger` and legacy `HWUI` (`OpenGLRenderer`, up to OpenGL ES 2.0).
+2. **Stage 2b - Hardware 3D & UI (PowerVR SGX543MP4+, Implemented in `v0.1.0`)**:
+   - Compiled `LinuxOnVita`'s clean-room `libEGL_vita` and `libGLESv2_vita` against Android's Bionic libc.
+   - Implemented zero-copy CDRAM `DRM_PRIME` buffer sharing across `gralloc.default` (64 MB scanout / 56 MB 3D CDRAM pools), `libEGL_vita` (`DRM_IOCTL_VITA_PTLA_BLIT` dirty-rect swaps and zero-copy `EGLImage`), and `hwcomposer.vita` (direct `DRM_IOCTL_VITA_SUBMIT_3D` layer compositing).
 
 ---
 
@@ -38,7 +38,7 @@ This document records the locked architectural decisions for `AndroidOnVita` bef
   - `CONFIG_BPF_SYSCALL` and `CONFIG_BPF_JIT`
   - `CONFIG_PSI`
   - `CONFIG_SQUASHFS_LZ4` / `CONFIG_EROFS_FS` and `CONFIG_F2FS_FS`
-  - Required cgroup / netfilter options for Android 10 `init` and `netd`.
+  - Required cgroup / netfilter options for Android init and netd.
 
 ---
 
@@ -79,7 +79,7 @@ Until USB Gadget mode lands in `LinuxOnVita v2.1.0`:
 
 ## 8. Distribution Model
 
-`AndroidOnVita` uses the split-image distribution and upgrade model documented in [Android Target Version Research](ANDROID_TARGET_RESEARCH.md#5-distribution--storage-architecture): lightweight `AndroidOnVita.vpk` (~15-25 MB), SquashFS/EROFS `system.img` + `vendor.img` (+ optional microG) on GitHub Releases, local `userdata.img` + `cache.img` generation, offline PC-transfer `.zip`, and non-destructive upgrades.
+`AndroidOnVita` uses the split-image distribution and upgrade model documented in [Android Target Version Research](ANDROID_TARGET_RESEARCH.md#5-distribution--storage-architecture): lightweight `AndroidOnVita.vpk` (~11 MB), SquashFS LZ4 `system.img` (~505 MB) + `vendor.img` (~4.6 MB) + optional `microg-addon.tar.gz` on GitHub Releases, local `userdata.img` (`2 GB` default with relaxed ext4 writeback mount options) + `cache.img` (`64 MB`) generation, offline PC-transfer `.zip`, and non-destructive upgrades.
 
 ---
 
@@ -96,6 +96,6 @@ Until USB Gadget mode lands in `LinuxOnVita v2.1.0`:
 
 ## 10. Repository & Build Structure
 
-- **Lightweight Repository**: Never commit LineageOS source trees into `AndroidOnVita.git`. Store only `device/sony/vita/`, `manifests/` (`local_manifests`), `patches/lineage/`, `configs/kernel/android.fragment`, `initramfs/`, `app/`, and `docker/`, bind-mounting `device/sony/vita/` directly into `sources/lineage/device/sony/vita/` inside Docker.
+- **Lightweight Repository**: Never commit LineageOS source trees into `AndroidOnVita.git`. Store only `device/sony/vita/`, `manifests/`, `patches/` (`bionic`, `frameworks_base`, `gralloc`, `system_connectivity_wificond`, `system_core`, and baremetal loader patches applied via `scripts/apply_lineage_patches.sh`), `configs/kernel/android.fragment`, `initramfs/`, `app/`, `scripts/`, and `docker/`, bind-mounting `device/sony/vita/` directly into `sources/lineage/device/sony/vita/` inside Docker.
 - **Dual-Mode `LinuxOnVita` Kernel Sourcing**: Support reading from `../vita-linux` locally during active development while pinning a specific `LinuxOnVita` git tag (e.g. `v2.0.0`) for reproducible standalone builds.
 - **Unified Hardware Model Property (`ro.vita.model`)**: Detect `1000`, `2000`, or `pstv` once from `/proc/device-tree/compatible` during early `init` and expose `ro.vita.model` as the single source of truth for all HALs and `VitaSettings`.

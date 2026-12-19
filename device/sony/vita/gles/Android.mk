@@ -103,6 +103,8 @@ LOCAL_C_INCLUDES := \
 LOCAL_CFLAGS := \
     -DVITA_GL_ANDROID \
     -DLOG_TAG=\"libEGL_vita\" \
+    -O2 \
+    -mfpu=neon \
     -Wall \
     -Wextra \
     -Werror \

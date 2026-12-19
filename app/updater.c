@@ -29,9 +29,12 @@ typedef struct {
     SceUID fd;
     curl_off_t total_bytes;
     curl_off_t current_bytes;
+    curl_off_t resume_offset;
     uint64_t last_draw_tick;
     int is_cancelled;
     const char *tag_name;
+    const char *modal_title;
+    const char *dest_label;
 } DownloadContext;
 
 static int s_net_initialized = 0;
@@ -177,21 +180,22 @@ static int xfer_progress_cb(void *clientp, curl_off_t dltotal, curl_off_t dlnow,
 
         float progress = 0.0f;
         char status_buf[128];
+        curl_off_t eff_now = dlnow + ctx->resume_offset;
+        curl_off_t eff_total = (dltotal > 0) ? (dltotal + ctx->resume_offset) : 0;
 
-        if (dltotal > 0) {
-            progress = (float)dlnow / (float)dltotal;
+        if (eff_total > 0) {
+            progress = (float)eff_now / (float)eff_total;
             snprintf(status_buf, sizeof(status_buf), "%.1f MB / %.1f MB (%d%%)",
-                     (float)dlnow / (1024.0f * 1024.0f),
-                     (float)dltotal / (1024.0f * 1024.0f),
+                     (float)eff_now / (1024.0f * 1024.0f),
+                     (float)eff_total / (1024.0f * 1024.0f),
                      (int)(progress * 100.0f));
         } else {
-            snprintf(status_buf, sizeof(status_buf), "Downloaded: %.1f MB", (float)dlnow / (1024.0f * 1024.0f));
+            snprintf(status_buf, sizeof(status_buf), "Downloaded: %.1f MB", (float)eff_now / (1024.0f * 1024.0f));
         }
 
-        char file_buf[128];
-        snprintf(file_buf, sizeof(file_buf), "AndroidOnVita.vpk -> %s", UPDATE_TARGET_DIR);
-
-        gui_draw_progress_modal("DOWNLOADING UPDATE", file_buf, progress, status_buf, "PRESS CIRCLE OR TAP TO CANCEL");
+        const char *title = ctx->modal_title ? ctx->modal_title : "DOWNLOADING UPDATE";
+        const char *dest = ctx->dest_label ? ctx->dest_label : "AndroidOnVita.vpk -> " UPDATE_TARGET_DIR;
+        gui_draw_progress_modal(title, dest, progress, status_buf, "PRESS CIRCLE OR TAP TO CANCEL");
     }
 
     return 0;
@@ -445,12 +449,11 @@ void check_for_updates(void) {
     }
 
     DownloadContext dl_ctx;
+    memset(&dl_ctx, 0, sizeof(dl_ctx));
     dl_ctx.fd = out_fd;
-    dl_ctx.total_bytes = 0;
-    dl_ctx.current_bytes = 0;
-    dl_ctx.last_draw_tick = 0;
-    dl_ctx.is_cancelled = 0;
     dl_ctx.tag_name = latest_tag;
+    dl_ctx.modal_title = "DOWNLOADING UPDATE";
+    dl_ctx.dest_label = "AndroidOnVita.vpk -> " UPDATE_TARGET_DIR;
 
     curl = curl_easy_init();
     if (!curl) {
@@ -509,5 +512,135 @@ void check_for_updates(void) {
     }
 
     net_subsystem_term();
+}
+
+static int download_single_image(const char *url, const char *dst_path, const char *label) {
+    char tmp_path[192];
+    snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", dst_path);
+
+    SceIoStat st;
+    memset(&st, 0, sizeof(st));
+    curl_off_t resume_from = 0;
+    int open_flags = SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC;
+    if (sceIoGetstat(tmp_path, &st) >= 0 && st.st_size > 0) {
+        resume_from = (curl_off_t)st.st_size;
+        open_flags = SCE_O_WRONLY | SCE_O_CREAT | SCE_O_APPEND;
+    }
+
+    SceUID out_fd = sceIoOpen(tmp_path, open_flags, 0777);
+    if (out_fd < 0) {
+        gui_draw_progress_modal("STORAGE ERROR", dst_path, 0.0f, "Could not open target storage for writing.", "TAP SCREEN OR PRESS CROSS TO RETURN");
+        sceKernelDelayThread(400 * 1000);
+        gui_wait_button_press(SCE_CTRL_CROSS | SCE_CTRL_CIRCLE | SCE_CTRL_START);
+        return -1;
+    }
+
+    CURL *curl = curl_easy_init();
+    if (!curl) {
+        sceIoClose(out_fd);
+        gui_draw_progress_modal("DOWNLOAD ERROR", label, 0.0f, "Failed to initialize cURL transfer.", "TAP SCREEN OR PRESS CROSS TO RETURN");
+        sceKernelDelayThread(400 * 1000);
+        gui_wait_button_press(SCE_CTRL_CROSS | SCE_CTRL_CIRCLE | SCE_CTRL_START);
+        return -1;
+    }
+
+    DownloadContext dl_ctx;
+    memset(&dl_ctx, 0, sizeof(dl_ctx));
+    dl_ctx.fd = out_fd;
+    dl_ctx.resume_offset = resume_from;
+    dl_ctx.current_bytes = resume_from;
+    dl_ctx.modal_title = "DOWNLOADING ANDROID OS";
+    dl_ctx.dest_label = label;
+
+    gui_draw_progress_modal("DOWNLOADING ANDROID OS", label, 0.0f, "Connecting to GitHub Releases CDN...", "PRESS CIRCLE OR TAP TO CANCEL");
+
+    curl_easy_setopt(curl, CURLOPT_URL, url);
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, "Mozilla/5.0 (PlayStation Vita 3.60) AppleWebKit/537.73");
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, file_write_cb);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, (void *)&dl_ctx);
+    curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+    curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, xfer_progress_cb);
+    curl_easy_setopt(curl, CURLOPT_XFERINFODATA, (void *)&dl_ctx);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+    curl_easy_setopt(curl, CURLOPT_SSLVERSION, CURL_SSLVERSION_TLSv1_2);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    if (resume_from > 0) {
+        curl_easy_setopt(curl, CURLOPT_RESUME_FROM_LARGE, resume_from);
+    }
+
+    CURLcode res = curl_easy_perform(curl);
+    long http_code = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code);
+    curl_easy_cleanup(curl);
+    sceIoClose(out_fd);
+
+    if (dl_ctx.is_cancelled) {
+        gui_draw_progress_modal("DOWNLOAD PAUSED", label, 0.0f, "Partial download kept for resume.", "TAP SCREEN OR PRESS CROSS TO RETURN");
+        sceKernelDelayThread(400 * 1000);
+        gui_wait_button_press(SCE_CTRL_CROSS | SCE_CTRL_CIRCLE | SCE_CTRL_START);
+        return -1;
+    }
+
+    if (res == CURLE_OK && (http_code == 200 || http_code == 206 || http_code == 302) && dl_ctx.current_bytes > 1024 * 1024) {
+        sceIoRemove(dst_path);
+        sceIoRename(tmp_path, dst_path);
+        return 0;
+    }
+
+    char err_msg[128];
+    snprintf(err_msg, sizeof(err_msg), "Download failed: %s (HTTP %ld)", curl_easy_strerror(res), http_code);
+    gui_draw_progress_modal("DOWNLOAD FAILED", label, 0.0f, err_msg, "TAP SCREEN OR PRESS CROSS TO RETURN");
+    sceKernelDelayThread(400 * 1000);
+    gui_wait_button_press(SCE_CTRL_CROSS | SCE_CTRL_CIRCLE | SCE_CTRL_START);
+    return -1;
+}
+
+int download_android_images(const char *mount) {
+    static const char *const kImages[2] = {"vendor.img", "system.img"};
+    char dir_path[128];
+    snprintf(dir_path, sizeof(dir_path), "%sandroid", mount);
+    sceIoMkdir(dir_path, 0777);
+
+    gui_draw_progress_modal("DOWNLOADING ANDROID OS", "Initializing network...", 0.05f, "Connecting to Wi-Fi network stack...", NULL);
+    if (net_subsystem_init() < 0) {
+        gui_draw_progress_modal("NETWORK ERROR", NULL, 0.0f, "Failed to initialize VitaOS network stack.", "TAP SCREEN OR PRESS CROSS TO RETURN");
+        sceKernelDelayThread(400 * 1000);
+        gui_wait_button_press(SCE_CTRL_CROSS | SCE_CTRL_CIRCLE | SCE_CTRL_START);
+        return -1;
+    }
+
+    if (!is_network_online()) {
+        gui_draw_progress_modal("WI-FI DISCONNECTED", NULL, 0.0f, "Connect to Wi-Fi in VitaOS Settings or copy images via PC.", "TAP SCREEN OR PRESS CROSS TO RETURN");
+        sceKernelDelayThread(400 * 1000);
+        gui_wait_button_press(SCE_CTRL_CROSS | SCE_CTRL_CIRCLE | SCE_CTRL_START);
+        net_subsystem_term();
+        return -1;
+    }
+
+    for (int i = 0; i < 2; i++) {
+        char dst_path[160];
+        SceIoStat st;
+        snprintf(dst_path, sizeof(dst_path), "%sandroid/%s", mount, kImages[i]);
+        memset(&st, 0, sizeof(st));
+        if (sceIoGetstat(dst_path, &st) >= 0 && st.st_size > 1024 * 1024) {
+            continue;
+        }
+        char url[256];
+        char label[128];
+        snprintf(url, sizeof(url), "%s/%s", GITHUB_RELEASE_ASSET_BASE, kImages[i]);
+        snprintf(label, sizeof(label), "%s -> %sandroid/", kImages[i], mount);
+        if (download_single_image(url, dst_path, label) < 0) {
+            net_subsystem_term();
+            return -1;
+        }
+    }
+
+    net_subsystem_term();
+    gui_draw_progress_modal("ANDROID OS READY", "system.img + vendor.img", 1.0f, "Android OS images downloaded successfully.", "TAP SCREEN OR PRESS CROSS TO CONTINUE");
+    sceKernelDelayThread(500 * 1000);
+    gui_wait_button_press(SCE_CTRL_CROSS | SCE_CTRL_CIRCLE | SCE_CTRL_START);
+    return 0;
 }
 

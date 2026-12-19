@@ -4,11 +4,12 @@
 #include <stdint.h>
 
 /* Current application release version */
-#define CURRENT_APP_VERSION "v0.1.0-ALPHA11"
+#define CURRENT_APP_VERSION "v0.1.0"
 
 /* GitHub Repository Release Endpoints */
 #define GITHUB_RELEASES_API "https://api.github.com/repos/devwithzachary/AndroidOnVita/releases/latest"
 #define GITHUB_FALLBACK_VPK_URL "https://github.com/devwithzachary/AndroidOnVita/releases/latest/download/AndroidOnVita.vpk"
+#define GITHUB_RELEASE_ASSET_BASE "https://github.com/devwithzachary/AndroidOnVita/releases/latest/download"
 
 /* Target VPK destination path for VitaShell */
 #define UPDATE_TARGET_DIR "ux0:data"
@@ -17,5 +18,8 @@
 
 /* Checks for GitHub releases, displays visual progress modals, and downloads updates */
 void check_for_updates(void);
+
+/* Downloads missing system.img and vendor.img into <mount>android/ with resume support */
+int download_android_images(const char *mount);
 
 #endif /* UPDATER_H */

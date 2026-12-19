@@ -26,10 +26,208 @@ index 7ef8098..b3775be 100644
          m->base.unlock(&m->base, buffer); 
          m->base.unlock(&m->base, m->framebuffer); 
 diff --git a/modules/gralloc/gralloc.cpp b/modules/gralloc/gralloc.cpp
-index 07bbfba..52e1d66 100644
+index 07bbfba..6a9d5b2 100644
 --- a/modules/gralloc/gralloc.cpp
 +++ b/modules/gralloc/gralloc.cpp
-@@ -245,6 +245,13 @@ static int gralloc_alloc(alloc_device_t* dev,
+@@ -33,9 +33,24 @@
+ #include <hardware/gralloc.h>
+ #include <hardware/hardware.h>
+ 
++#include <drm/drm.h>
++#include <drm/drm_mode.h>
++
+ #include "gralloc_priv.h"
+ #include "gr.h"
+ 
++struct drm_vita_gem_create {
++    __u64 size;
++    __u64 mmap_offset;
++    __u32 align;
++    __u32 flags;
++    __u32 handle;
++    __u32 sgx_va;
++};
++
++#define DRM_IOCTL_VITA_GEM_CREATE \
++    DRM_IOWR(DRM_COMMAND_BASE + 0x06, struct drm_vita_gem_create)
++
+ /*****************************************************************************/
+ 
+ struct gralloc_context_t {
+@@ -164,6 +179,122 @@ static int gralloc_alloc_framebuffer(alloc_device_t* dev,
+     return err;
+ }
+ 
++static int xioctl(int fd, unsigned long req, void* arg) {
++    int r;
++    do {
++        r = ioctl(fd, req, arg);
++    } while (r == -1 && errno == EINTR);
++    return r;
++}
++
++static int get_vita_drm_fd(bool* out_is_card) {
++    static pthread_mutex_t s_drm_lock = PTHREAD_MUTEX_INITIALIZER;
++    static int s_drm_fd = -1;
++    static bool s_is_card = false;
++
++    pthread_mutex_lock(&s_drm_lock);
++    if (s_drm_fd < 0) {
++        int fd = open("/dev/dri/card0", O_RDWR | O_CLOEXEC);
++        if (fd >= 0) {
++            s_drm_fd = fd;
++            s_is_card = true;
++        } else {
++            fd = open("/dev/dri/renderD128", O_RDWR | O_CLOEXEC);
++            if (fd >= 0) {
++                s_drm_fd = fd;
++                s_is_card = false;
++            }
++        }
++    }
++    int ret_fd = s_drm_fd;
++    if (out_is_card) {
++        *out_is_card = s_is_card;
++    }
++    pthread_mutex_unlock(&s_drm_lock);
++    return ret_fd;
++}
++
++static int gralloc_alloc_vita_prime(size_t stride_px, size_t height, int bpp,
++        size_t min_size, buffer_handle_t* pHandle)
++{
++    static bool s_logged_prime = false;
++    bool is_card = false;
++    int drm_fd = get_vita_drm_fd(&is_card);
++    if (drm_fd < 0) {
++        return -ENODEV;
++    }
++
++    uint32_t gem_handle = 0;
++    size_t alloc_size = 0;
++    bool used_dumb = false;
++
++    if (is_card) {
++        struct drm_mode_create_dumb dumb;
++        memset(&dumb, 0, sizeof(dumb));
++        dumb.width = static_cast<__u32>(stride_px);
++        dumb.height = static_cast<__u32>((height + 1U) & ~1U);
++        dumb.bpp = static_cast<__u32>(bpp * 8);
++        if (xioctl(drm_fd, DRM_IOCTL_MODE_CREATE_DUMB, &dumb) == 0) {
++            if (dumb.pitch == stride_px * static_cast<size_t>(bpp) &&
++                    dumb.size >= min_size && dumb.handle != 0) {
++                gem_handle = dumb.handle;
++                alloc_size = static_cast<size_t>(dumb.size);
++                used_dumb = true;
++            } else if (dumb.handle != 0) {
++                struct drm_gem_close cl;
++                memset(&cl, 0, sizeof(cl));
++                cl.handle = dumb.handle;
++                xioctl(drm_fd, DRM_IOCTL_GEM_CLOSE, &cl);
++            }
++        }
++    }
++
++    if (gem_handle == 0) {
++        struct drm_vita_gem_create gem;
++        memset(&gem, 0, sizeof(gem));
++        gem.size = roundUpToPageSize(min_size);
++        gem.align = 4096U;
++        gem.flags = 0U;
++        if (xioctl(drm_fd, DRM_IOCTL_VITA_GEM_CREATE, &gem) == 0 && gem.handle != 0) {
++            gem_handle = gem.handle;
++            alloc_size = static_cast<size_t>(gem.size);
++        }
++    }
++
++    if (gem_handle == 0) {
++        return -ENOMEM;
++    }
++
++    struct drm_prime_handle prime;
++    memset(&prime, 0, sizeof(prime));
++    prime.handle = gem_handle;
++    prime.flags = DRM_CLOEXEC | DRM_RDWR;
++    prime.fd = -1;
++    int export_rc = xioctl(drm_fd, DRM_IOCTL_PRIME_HANDLE_TO_FD, &prime);
++    int save_errno = errno;
++
++    struct drm_gem_close cl;
++    memset(&cl, 0, sizeof(cl));
++    cl.handle = gem_handle;
++    xioctl(drm_fd, DRM_IOCTL_GEM_CLOSE, &cl);
++
++    if (export_rc < 0 || prime.fd < 0) {
++        return (save_errno > 0) ? -save_errno : -EINVAL;
++    }
++
++    if (!s_logged_prime) {
++        s_logged_prime = true;
++        ALOGI("Zero-copy CDRAM PRIME gralloc active (pool=%s)",
++              used_dumb ? "scanout-64M" : "3d-56M");
++    }
++
++    private_handle_t* hnd = new private_handle_t(
++            prime.fd, static_cast<int>(alloc_size),
++            private_handle_t::PRIV_FLAGS_VITA_PRIME);
++    *pHandle = hnd;
++    return 0;
++}
++
+ static int gralloc_alloc_buffer(alloc_device_t* dev,
+         size_t size, int /*usage*/, buffer_handle_t* pHandle)
+ {
+@@ -228,23 +359,54 @@ static int gralloc_alloc(alloc_device_t* dev,
+             return -EINVAL;
+     }
+ 
+-    const size_t tileWidth = 2;
+-    const size_t tileHeight = 2;
++    bool usePrime = (width >= 32 && height >= 32) &&
++            (format == HAL_PIXEL_FORMAT_RGBA_8888 ||
++             format == HAL_PIXEL_FORMAT_RGBX_8888 ||
++             format == HAL_PIXEL_FORMAT_BGRA_8888 ||
++             format == HAL_PIXEL_FORMAT_RGB_565) &&
++            ((usage & GRALLOC_USAGE_HW_FB) == 0) &&
++            ((usage & (GRALLOC_USAGE_HW_RENDER | GRALLOC_USAGE_HW_TEXTURE)) != 0) &&
++            ((usage & GRALLOC_USAGE_SW_READ_MASK) != GRALLOC_USAGE_SW_READ_OFTEN) &&
++            (((usage & GRALLOC_USAGE_HW_RENDER) != 0) ||
++             ((usage & GRALLOC_USAGE_SW_WRITE_MASK) != GRALLOC_USAGE_SW_WRITE_OFTEN));
++
++    size_t stride = 0;
++    size_t size = 0;
++    int err = -EINVAL;
++
++    if (usePrime) {
++        const size_t alignPx = (bytesPerPixel == 4) ? 16 : 32;
++        stride = align(width, alignPx);
++        size = roundUpToPageSize(align(height, 2) * stride * bytesPerPixel);
++        err = gralloc_alloc_vita_prime(stride, height, bytesPerPixel, size, pHandle);
++        if (err < 0) {
++            err = gralloc_alloc_buffer(dev, size, usage, pHandle);
++        }
++    } else {
++        const size_t tileWidth = 2;
++        const size_t tileHeight = 2;
+ 
+-    size_t stride = align(width, tileWidth);
+-    size_t size = align(height, tileHeight) * stride * bytesPerPixel + 4;
++        stride = align(width, tileWidth);
++        size = align(height, tileHeight) * stride * bytesPerPixel + 4;
+ 
+-    int err;
+-    if (usage & GRALLOC_USAGE_HW_FB) {
+-        err = gralloc_alloc_framebuffer(dev, size, usage, pHandle);
+-    } else {
+-        err = gralloc_alloc_buffer(dev, size, usage, pHandle);
++        if (usage & GRALLOC_USAGE_HW_FB) {
++            err = gralloc_alloc_framebuffer(dev, size, usage, pHandle);
++        } else {
++            err = gralloc_alloc_buffer(dev, size, usage, pHandle);
++        }
+     }
+ 
+     if (err < 0) {
          return err;
      }
  
@@ -44,10 +242,20 @@ index 07bbfba..52e1d66 100644
      return 0;
  }
 diff --git a/modules/gralloc/gralloc_priv.h b/modules/gralloc/gralloc_priv.h
-index 2cd1007..bebafe6 100644
+index 2cd1007..a6598e4 100644
 --- a/modules/gralloc/gralloc_priv.h
 +++ b/modules/gralloc/gralloc_priv.h
-@@ -77,6 +77,10 @@ struct private_handle_t {
+@@ -63,7 +63,8 @@ struct private_handle_t {
+ #endif
+ 
+     enum {
+-        PRIV_FLAGS_FRAMEBUFFER = 0x00000001
++        PRIV_FLAGS_FRAMEBUFFER = 0x00000001,
++        PRIV_FLAGS_VITA_PRIME  = 0x00000002
+     };
+ 
+     // file-descriptors
+@@ -77,6 +78,10 @@ struct private_handle_t {
      // FIXME: the attributes below should be out-of-line
      uint64_t base __attribute__((aligned(8)));
      int     pid;
@@ -58,7 +266,7 @@ index 2cd1007..bebafe6 100644
  
  #ifdef __cplusplus
      static inline int sNumInts() {
-@@ -87,7 +91,7 @@ struct private_handle_t {
+@@ -87,7 +92,7 @@ struct private_handle_t {
  
      private_handle_t(int fd, int size, int flags) :
          fd(fd), magic(sMagic), flags(flags), size(size), offset(0),
@@ -67,3 +275,63 @@ index 2cd1007..bebafe6 100644
      {
          version = sizeof(native_handle);
          numInts = sNumInts();
+diff --git a/modules/gralloc/mapper.cpp b/modules/gralloc/mapper.cpp
+index ee3e40e..771372e 100644
+--- a/modules/gralloc/mapper.cpp
++++ b/modules/gralloc/mapper.cpp
+@@ -34,6 +34,8 @@
+ 
+ /*****************************************************************************/
+ 
++static pthread_mutex_t s_map_lock = PTHREAD_MUTEX_INITIALIZER;
++
+ static int gralloc_map(gralloc_module_t const* /*module*/,
+         buffer_handle_t handle,
+         void** vaddr)
+@@ -115,6 +117,9 @@ int gralloc_register_buffer(gralloc_module_t const* module,
+     //   problems. Most modern L1 caches fit that description.
+ 
+     private_handle_t* hnd = (private_handle_t*)handle;
++    if (hnd->flags & private_handle_t::PRIV_FLAGS_VITA_PRIME) {
++        return 0;
++    }
+     ALOGD_IF(hnd->pid == getpid(),
+             "Registering a buffer in the process that created it. "
+             "This may cause memory ordering problems.");
+@@ -154,23 +159,27 @@ int terminateBuffer(gralloc_module_t const* module,
+     return 0;
+ }
+ 
+-int gralloc_lock(gralloc_module_t const* /*module*/,
++int gralloc_lock(gralloc_module_t const* module,
+         buffer_handle_t handle, int /*usage*/,
+         int /*l*/, int /*t*/, int /*w*/, int /*h*/,
+         void** vaddr)
+ {
+-    // this is called when a buffer is being locked for software
+-    // access. in thin implementation we have nothing to do since
+-    // not synchronization with the h/w is needed.
+-    // typically this is used to wait for the h/w to finish with
+-    // this buffer if relevant. the data cache may need to be
+-    // flushed or invalidated depending on the usage bits and the
+-    // hardware.
+-
+     if (private_handle_t::validate(handle) < 0)
+         return -EINVAL;
+ 
+     private_handle_t* hnd = (private_handle_t*)handle;
++    if (hnd->base == 0 && !(hnd->flags & private_handle_t::PRIV_FLAGS_FRAMEBUFFER)) {
++        pthread_mutex_lock(&s_map_lock);
++        int err = 0;
++        if (hnd->base == 0) {
++            void* mapped = NULL;
++            err = gralloc_map(module, handle, &mapped);
++        }
++        pthread_mutex_unlock(&s_map_lock);
++        if (err < 0) {
++            return err;
++        }
++    }
+     *vaddr = (void*)hnd->base;
+     return 0;
+ }

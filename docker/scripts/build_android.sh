@@ -34,6 +34,17 @@ if [ ! -f "${FW_DST}" ] && [ -f "${FW_SRC}" ]; then
     cp "${FW_SRC}" "${FW_DST}"
 fi
 
+# Ensure official signed F-Droid APK is staged for systemimage (gitignored *.apk)
+FDROID_APK="${BUILD_DIR}/device/sony/vita/prebuilt/fdroid/F-Droid.apk"
+if [ ! -f "${FDROID_APK}" ]; then
+    mkdir -p "$(dirname "${FDROID_APK}")"
+    echo "Downloading official F-Droid.apk..."
+    if ! curl -fsSL -o "${FDROID_APK}" https://f-droid.org/F-Droid.apk; then
+        echo "ERROR: Failed to download F-Droid.apk and no local copy exists at ${FDROID_APK}"
+        exit 1
+    fi
+fi
+
 cd "${LINEAGE_DIR}"
 set +u
 source build/envsetup.sh

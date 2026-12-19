@@ -381,6 +381,7 @@ struct glsl_parser {
 	int uses_tex1;
 	int num_samplers;
 	int uses_vtx_color;
+	int blend_colors_mode; /* 0=none, 1=SRC_IN, 2=SRC_ATOP, 3=MODULATE, 4=SRC_OVER, 5=DST_IN, 6=SRC_OUT, 7=DST_OUT, 8=SRC, 9=DST, 10=CLEAR, 11=DST_OVER, 12=SCREEN */
 	int err;
 };
 
@@ -934,6 +935,104 @@ static struct glsl_val parse_postfix(struct glsl_parser *ps)
 					v.id[0] = dag_const(ps->dag, sqrtf(sum));
 				else
 					ps->err = 1;
+			} else if (strcmp(name, "colorConvert") == 0 ||
+				   strcmp(name, "OETF") == 0 ||
+				   strcmp(name, "EOTF_Parametric") == 0 ||
+				   strcmp(name, "dither") == 0) {
+				v = parse_expr(ps);
+				if (!match_ch(ps, ')'))
+					ps->err = 1;
+			} else if (strcmp(name, "gamma") == 0) {
+				struct glsl_val a = parse_expr(ps);
+				struct glsl_val col;
+
+				if (!match_ch(ps, ',')) ps->err = 1;
+				col = parse_expr(ps);
+				(void)col;
+				if (!match_ch(ps, ')')) ps->err = 1;
+				v = a;
+			} else if (strcmp(name, "blendColors") == 0 ||
+				   strcmp(name, "blendShaders") == 0) {
+				struct glsl_val src = parse_expr(ps);
+				struct glsl_val dst;
+				int k, one_id = dag_const(ps->dag, 1.0f);
+
+				if (!match_ch(ps, ',')) ps->err = 1;
+				dst = parse_expr(ps);
+				if (!match_ch(ps, ')') || src.n != 4 || dst.n != 4) {
+					ps->err = 1;
+					return make_scalar(ps->dag, 0.0f);
+				}
+				v.n = 4;
+				switch (ps->blend_colors_mode) {
+				case 1: /* SRC_IN: src * dst.a */
+					for (k = 0; k < 4; k++)
+						v.id[k] = dag_mul(ps->dag, src.id[k], dst.id[3]);
+					break;
+				case 2: /* SRC_ATOP: vec4(src.rgb * dst.a + (1.0 - src.a) * dst.rgb, dst.a) */
+					for (k = 0; k < 3; k++) {
+						int inv_sa = dag_sub(ps->dag, one_id, src.id[3]);
+						v.id[k] = dag_add(ps->dag,
+								  dag_mul(ps->dag, src.id[k], dst.id[3]),
+								  dag_mul(ps->dag, inv_sa, dst.id[k]));
+					}
+					v.id[3] = dst.id[3];
+					break;
+				case 3: /* MODULATE: src * dst */
+					for (k = 0; k < 4; k++)
+						v.id[k] = dag_mul(ps->dag, src.id[k], dst.id[k]);
+					break;
+				case 4: /* SRC_OVER: src + dst * (1.0 - src.a) */
+					for (k = 0; k < 4; k++) {
+						int inv_sa = dag_sub(ps->dag, one_id, src.id[3]);
+						v.id[k] = dag_add(ps->dag, src.id[k],
+								  dag_mul(ps->dag, dst.id[k], inv_sa));
+					}
+					break;
+				case 5: /* DST_IN: dst * src.a */
+					for (k = 0; k < 4; k++)
+						v.id[k] = dag_mul(ps->dag, dst.id[k], src.id[3]);
+					break;
+				case 6: /* SRC_OUT: src * (1.0 - dst.a) */
+					for (k = 0; k < 4; k++) {
+						int inv_da = dag_sub(ps->dag, one_id, dst.id[3]);
+						v.id[k] = dag_mul(ps->dag, src.id[k], inv_da);
+					}
+					break;
+				case 7: /* DST_OUT: dst * (1.0 - src.a) */
+					for (k = 0; k < 4; k++) {
+						int inv_sa = dag_sub(ps->dag, one_id, src.id[3]);
+						v.id[k] = dag_mul(ps->dag, dst.id[k], inv_sa);
+					}
+					break;
+				case 8: /* SRC */
+					v = src;
+					break;
+				case 9: /* DST */
+					v = dst;
+					break;
+				case 10: /* CLEAR */
+					for (k = 0; k < 4; k++)
+						v.id[k] = dag_const(ps->dag, 0.0f);
+					break;
+				case 11: /* DST_OVER: dst + src * (1.0 - dst.a) */
+					for (k = 0; k < 4; k++) {
+						int inv_da = dag_sub(ps->dag, one_id, dst.id[3]);
+						v.id[k] = dag_add(ps->dag, dst.id[k],
+								  dag_mul(ps->dag, src.id[k], inv_da));
+					}
+					break;
+				case 12: /* SCREEN: src + dst - src * dst */
+					for (k = 0; k < 4; k++) {
+						int sum = dag_add(ps->dag, src.id[k], dst.id[k]);
+						int prod = dag_mul(ps->dag, src.id[k], dst.id[k]);
+						v.id[k] = dag_sub(ps->dag, sum, prod);
+					}
+					break;
+				default:
+					ps->err = 1;
+					return make_scalar(ps->dag, 0.0f);
+				}
 			} else {
 				ps->err = 1;
 				return make_scalar(ps->dag, 0.0f);
@@ -1154,6 +1253,13 @@ static void parse_stmt(struct glsl_parser *ps)
 
 	if (strcmp(kw, "gl_FragColor") == 0) {
 		if (!sw[0]) {
+			if (op) {
+				struct glsl_val cur;
+
+				cur.n = 4;
+				memcpy(cur.id, ps->out_id, sizeof(cur.id));
+				rhs = binop_apply(ps, op, cur, rhs);
+			}
 			if (rhs.n == 1) {
 				for (k = 0; k < 4; k++)
 					ps->out_id[k] = rhs.id[0];
@@ -1504,7 +1610,8 @@ int vita_glsl_compile_frag(const char *fs_src, const char *const *uni_names,
 				ps.err = 1;
 				break;
 			}
-			if (strcmp(ty, "sampler2D") == 0) {
+			if (strcmp(ty, "sampler2D") == 0 ||
+			    strcmp(ty, "samplerExternalOES") == 0) {
 				struct glsl_var *sv = add_var(&ps, vname, 3, 1);
 
 				if (sv)
@@ -1558,6 +1665,94 @@ int vita_glsl_compile_frag(const char *fs_src, const char *const *uni_names,
 			for (k = 0; k < dim; k++)
 				v->id[k] = rhs.id[rhs.n == 1 ? 0 : k];
 			continue;
+		}
+		if (is_qual(kw)) {
+			if (!read_ident(&ps, kw, sizeof(kw))) {
+				ps.err = 1;
+				break;
+			}
+		}
+		if (type_dims(kw) > 0) {
+			char fn_name[64];
+
+			if (!read_ident(&ps, fn_name, sizeof(fn_name)) ||
+			    peek_ch(&ps) != '(') {
+				ps.err = 1;
+				break;
+			}
+			ps.p++;
+			int pdepth = 1;
+			while (*ps.p && pdepth > 0) {
+				if (*ps.p == '(') pdepth++;
+				else if (*ps.p == ')') pdepth--;
+				ps.p++;
+			}
+			if (pdepth != 0 || !match_ch(&ps, '{')) {
+				ps.err = 1;
+				break;
+			}
+			const char *body_start = ps.p;
+			int bdepth = 1;
+			while (*ps.p && bdepth > 0) {
+				if (*ps.p == '{') bdepth++;
+				else if (*ps.p == '}') bdepth--;
+				ps.p++;
+			}
+			if (bdepth != 0) {
+				ps.err = 1;
+				break;
+			}
+			size_t body_len = (size_t)((ps.p - 1) - body_start);
+			if (strcmp(fn_name, "EOTF_Parametric") == 0 ||
+			    strcmp(fn_name, "OETF") == 0 ||
+			    strcmp(fn_name, "colorConvert") == 0 ||
+			    strcmp(fn_name, "gamma") == 0 ||
+			    strcmp(fn_name, "dither") == 0 ||
+			    strcmp(fn_name, "triangleNoise") == 0 ||
+			    strcmp(fn_name, "OETF_sRGB") == 0 ||
+			    strcmp(fn_name, "EOTF_sRGB") == 0) {
+				continue;
+			}
+			if (strcmp(fn_name, "blendColors") == 0 ||
+			    strcmp(fn_name, "blendShaders") == 0) {
+				char body_buf[512];
+				size_t copy_len = body_len < sizeof(body_buf) - 1U ?
+						  body_len : sizeof(body_buf) - 1U;
+				memcpy(body_buf, body_start, copy_len);
+				body_buf[copy_len] = '\0';
+				if (strstr(body_buf, "src * dst.a") &&
+				    !strstr(body_buf, "src.rgb")) {
+					ps.blend_colors_mode = 1;
+				} else if (strstr(body_buf, "src.rgb * dst.a + (1.0 - src.a) * dst.rgb")) {
+					ps.blend_colors_mode = 2;
+				} else if (strstr(body_buf, "src * dst;")) {
+					ps.blend_colors_mode = 3;
+				} else if (strstr(body_buf, "src + dst * (1.0 - src.a)")) {
+					ps.blend_colors_mode = 4;
+				} else if (strstr(body_buf, "dst * src.a")) {
+					ps.blend_colors_mode = 5;
+				} else if (strstr(body_buf, "src * (1.0 - dst.a)")) {
+					ps.blend_colors_mode = 6;
+				} else if (strstr(body_buf, "dst * (1.0 - src.a)")) {
+					ps.blend_colors_mode = 7;
+				} else if (strstr(body_buf, "return src;")) {
+					ps.blend_colors_mode = 8;
+				} else if (strstr(body_buf, "return dst;")) {
+					ps.blend_colors_mode = 9;
+				} else if (strstr(body_buf, "vec4(0.0, 0.0, 0.0, 0.0)")) {
+					ps.blend_colors_mode = 10;
+				} else if (strstr(body_buf, "dst + src * (1.0 - dst.a)")) {
+					ps.blend_colors_mode = 11;
+				} else if (strstr(body_buf, "src + dst - src * dst")) {
+					ps.blend_colors_mode = 12;
+				} else {
+					ps.err = 1;
+					break;
+				}
+				continue;
+			}
+			ps.err = 1;
+			break;
 		}
 		ps.err = 1;
 		break;

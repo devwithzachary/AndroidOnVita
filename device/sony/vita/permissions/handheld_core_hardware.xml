@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Hardware feature declarations for PlayStation Vita (Android 10 Go Edition).
-     Bluetooth, camera, compass, and location features are omitted until Phase 3 HALs. -->
+<!-- Hardware feature declarations for PlayStation Vita (Android 8.1 Go Edition).
+     Bluetooth, camera, and IMU features are omitted until Bluetooth, camera, and IMU HALs are enabled. -->
 <permissions>
     <feature name="android.software.cts" />
 

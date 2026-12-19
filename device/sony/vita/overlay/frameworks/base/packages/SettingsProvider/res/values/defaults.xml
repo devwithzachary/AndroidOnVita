@@ -8,4 +8,5 @@
     <string name="def_location_providers_allowed" translatable="false"></string>
     <bool name="def_lockscreen_disabled">true</bool>
     <integer name="def_screen_off_timeout">300000</integer>
+    <bool name="def_install_non_market_apps">true</bool>
 </resources>

@@ -26,6 +26,50 @@ index 489de565..617d9d13 100644
          if (SystemProperties.getInt("ro.kernel.qemu", 0) == 0) {
              // Device is not an emulator.
              sSupportsOpenGL = true;
+diff --git a/core/jni/android_view_ThreadedRenderer.cpp b/core/jni/android_view_ThreadedRenderer.cpp
+index e757ddd8..a0317717 100644
+--- a/core/jni/android_view_ThreadedRenderer.cpp
++++ b/core/jni/android_view_ThreadedRenderer.cpp
+@@ -923,6 +923,10 @@ static jobject android_view_ThreadedRenderer_createHardwareBitmapFromRenderNode(
+         // Continue I guess?
+     }
+     sk_sp<Bitmap> bitmap = Bitmap::createFrom(buffer);
++    if (!bitmap) {
++        ALOGW("Failed to create hardware bitmap for format %d", buffer->getPixelFormat());
++        return nullptr;
++    }
+     return createBitmap(env, bitmap.release(), android::bitmap::kBitmapCreateFlag_Mutable);
+ }
+ 
+diff --git a/core/res/AndroidManifest.xml b/core/res/AndroidManifest.xml
+index 5025578f..cee0236b 100644
+--- a/core/res/AndroidManifest.xml
++++ b/core/res/AndroidManifest.xml
+@@ -959,6 +959,10 @@
+         android:description="@string/permdesc_recordAudio"
+         android:protectionLevel="dangerous|instant"/>
+ 
++    <!-- @hide Allows an application to spoof its package signature for optional microG compatibility. -->
++    <permission android:name="android.permission.FAKE_PACKAGE_SIGNATURE"
++        android:protectionLevel="dangerous" />
++
+     <!-- ====================================================================== -->
+     <!-- Permissions for accessing the UCE Service                              -->
+     <!-- ====================================================================== -->
+diff --git a/libs/hwui/hwui/Bitmap.cpp b/libs/hwui/hwui/Bitmap.cpp
+index 75b6d233..8f19806f 100644
+--- a/libs/hwui/hwui/Bitmap.cpp
++++ b/libs/hwui/hwui/Bitmap.cpp
+@@ -137,7 +137,8 @@ sk_sp<Bitmap> Bitmap::createFrom(const SkImageInfo& info, SkPixelRef& pixelRef)
+ sk_sp<Bitmap> Bitmap::createFrom(sp<GraphicBuffer> graphicBuffer) {
+     PixelFormat format = graphicBuffer->getPixelFormat();
+     if (!graphicBuffer.get() ||
+-            (format != PIXEL_FORMAT_RGBA_8888 && format != PIXEL_FORMAT_RGBA_FP16)) {
++            (format != PIXEL_FORMAT_RGBA_8888 && format != PIXEL_FORMAT_BGRA_8888 &&
++             format != PIXEL_FORMAT_RGBA_FP16)) {
+         return nullptr;
+     }
+     SkImageInfo info = SkImageInfo::Make(graphicBuffer->getWidth(), graphicBuffer->getHeight(),
 diff --git a/services/core/java/com/android/server/am/ActiveServices.java b/services/core/java/com/android/server/am/ActiveServices.java
 index d3f04fe6..0094fd97 100644
 --- a/services/core/java/com/android/server/am/ActiveServices.java
@@ -64,3 +108,72 @@ index 1849670c..8be66f79 100644
      static final int BROADCAST_BG_TIMEOUT = 60*1000;
  
      // How long we wait until we timeout on key dispatching.
+diff --git a/services/core/java/com/android/server/audio/AudioService.java b/services/core/java/com/android/server/audio/AudioService.java
+index 570faf4a..b4b70dad 100644
+--- a/services/core/java/com/android/server/audio/AudioService.java
++++ b/services/core/java/com/android/server/audio/AudioService.java
+@@ -1284,8 +1284,8 @@ public class AudioService extends IAudioService.Stub
+             sendEncodedSurroundMode(cr, "readPersistedSettings");
+ 
+             mVolumeKeysControlRingStream = LineageSettings.System.getIntForUser(mContentResolver,
+-                    LineageSettings.System.VOLUME_KEYS_CONTROL_RING_STREAM, 1,
+-                    UserHandle.USER_CURRENT) == 1;
++                    LineageSettings.System.VOLUME_KEYS_CONTROL_RING_STREAM,
++                    (mVoiceCapable ? 1 : 0), UserHandle.USER_CURRENT) == 1;
+         }
+ 
+         mLinkNotificationWithVolume = Settings.Secure.getInt(cr,
+@@ -5185,8 +5185,8 @@ public class AudioService extends IAudioService.Stub
+                 updateEncodedSurroundOutput();
+ 
+                 mVolumeKeysControlRingStream = LineageSettings.System.getIntForUser(mContentResolver,
+-                        LineageSettings.System.VOLUME_KEYS_CONTROL_RING_STREAM, 1,
+-                        UserHandle.USER_CURRENT) == 1;
++                        LineageSettings.System.VOLUME_KEYS_CONTROL_RING_STREAM,
++                        (mVoiceCapable ? 1 : 0), UserHandle.USER_CURRENT) == 1;
+ 
+                 boolean linkNotificationWithVolume = Settings.Secure.getInt(mContentResolver,
+                         Settings.Secure.VOLUME_LINK_NOTIFICATION, 1) == 1;
+diff --git a/services/core/java/com/android/server/pm/PackageManagerService.java b/services/core/java/com/android/server/pm/PackageManagerService.java
+index 743d469a..56a565cb 100644
+--- a/services/core/java/com/android/server/pm/PackageManagerService.java
++++ b/services/core/java/com/android/server/pm/PackageManagerService.java
+@@ -3970,8 +3970,9 @@ public class PackageManagerService extends IPackageManager.Stub
+             flags |= MATCH_ANY_USER;
+         }
+ 
+-        PackageInfo packageInfo = PackageParser.generatePackageInfo(p, gids, flags,
+-                ps.firstInstallTime, ps.lastUpdateTime, permissions, state, userId);
++        PackageInfo packageInfo = mayFakeSignature(p, PackageParser.generatePackageInfo(p, gids, flags,
++                ps.firstInstallTime, ps.lastUpdateTime, permissions, state, userId),
++                permissions);
+ 
+         if (packageInfo == null) {
+             return null;
+@@ -3983,6 +3984,26 @@ public class PackageManagerService extends IPackageManager.Stub
+         return packageInfo;
+     }
+ 
++    private PackageInfo mayFakeSignature(PackageParser.Package p, PackageInfo pi,
++            Set<String> permissions) {
++        if (pi == null || p == null || p.mAppMetaData == null) {
++            return pi;
++        }
++        try {
++            if (permissions != null
++                    && permissions.contains("android.permission.FAKE_PACKAGE_SIGNATURE")
++                    && p.applicationInfo.targetSdkVersion > Build.VERSION_CODES.LOLLIPOP_MR1) {
++                Object sig = p.mAppMetaData.get("fake-signature");
++                if (sig instanceof String) {
++                    pi.signatures = new Signature[] { new Signature((String) sig) };
++                }
++            }
++        } catch (Throwable t) {
++            Slog.w(TAG, "Failed to apply fake-signature for " + p.packageName, t);
++        }
++        return pi;
++    }
++
+     @Override
+     public void checkPackageStartable(String packageName, int userId) {
+         final int callingUid = Binder.getCallingUid();

@@ -17,6 +17,51 @@ index 74b156c..3ea89c3 100644
      return false;
    }
    if (bind(netlink_fd->get(),
+diff --git a/net/netlink_utils.cpp b/net/netlink_utils.cpp
+index 18246f7..bf79606 100644
+--- a/net/netlink_utils.cpp
++++ b/net/netlink_utils.cpp
+@@ -364,31 +364,25 @@ bool NetlinkUtils::GetStationInfo(uint32_t interface_index,
+     LOG(ERROR) << "Failed to get NL80211_ATTR_STA_INFO";
+     return false;
+   }
+-  int32_t tx_good, tx_bad;
++  int32_t tx_good = 0, tx_bad = 0;
+   if (!sta_info.GetAttributeValue(NL80211_STA_INFO_TX_PACKETS, &tx_good)) {
+-    LOG(ERROR) << "Failed to get NL80211_STA_INFO_TX_PACKETS";
+-    return false;
++    tx_good = 0;
+   }
+   if (!sta_info.GetAttributeValue(NL80211_STA_INFO_TX_FAILED, &tx_bad)) {
+-    LOG(ERROR) << "Failed to get NL80211_STA_INFO_TX_FAILED";
+-    return false;
++    tx_bad = 0;
+   }
+   int8_t current_rssi;
+   if (!sta_info.GetAttributeValue(NL80211_STA_INFO_SIGNAL, &current_rssi)) {
+     LOG(ERROR) << "Failed to get NL80211_STA_INFO_SIGNAL";
+     return false;
+   }
++  uint32_t tx_bitrate = 0;
+   NL80211NestedAttr tx_bitrate_attr(0);
+-  if (!sta_info.GetAttribute(NL80211_STA_INFO_TX_BITRATE,
+-                            &tx_bitrate_attr)) {
+-    LOG(ERROR) << "Failed to get NL80211_STA_INFO_TX_BITRATE";
+-    return false;
+-  }
+-  uint32_t tx_bitrate;
+-  if (!tx_bitrate_attr.GetAttributeValue(NL80211_RATE_INFO_BITRATE32,
+-                                         &tx_bitrate)) {
+-    LOG(ERROR) << "Failed to get NL80211_RATE_INFO_BITRATE32";
+-    return false;
++  if (sta_info.GetAttribute(NL80211_STA_INFO_TX_BITRATE, &tx_bitrate_attr)) {
++    if (!tx_bitrate_attr.GetAttributeValue(NL80211_RATE_INFO_BITRATE32,
++                                           &tx_bitrate)) {
++      tx_bitrate = 0;
++    }
+   }
+ 
+   *out_station_info = StationInfo(tx_good, tx_bad, tx_bitrate, current_rssi);
 diff --git a/wificond.rc b/wificond.rc
 index 3cc72e6..407fcca 100644
 --- a/wificond.rc

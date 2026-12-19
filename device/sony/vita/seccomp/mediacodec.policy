@@ -1,0 +1,4 @@
+# Linux 6.12 memfd_create ashmem compatibility
+memfd_create: 1
+ftruncate: 1
+ftruncate64: 1

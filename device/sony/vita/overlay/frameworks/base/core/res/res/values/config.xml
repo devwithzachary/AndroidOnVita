@@ -2,4 +2,6 @@
 <resources>
     <bool name="config_dreamsSupported">false</bool>
     <bool name="config_animateScreenLights">false</bool>
+    <bool name="config_voice_capable">false</bool>
+    <bool name="config_sms_capable">false</bool>
 </resources>

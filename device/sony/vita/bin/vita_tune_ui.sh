@@ -32,3 +32,22 @@ if [ ! -f /data/vendor/vita_tuned_v2 ]; then
     done
     touch /data/vendor/vita_tuned_v2
 fi
+
+if [ ! -f /data/vendor/vita_tuned_v3 ]; then
+    content insert --uri content://lineagesettings/system --bind name:s:volume_keys_control_ring_stream --bind value:s:0 >/dev/null 2>&1 || true
+    settings put system volume_keys_control_ring_stream 0 >/dev/null 2>&1 || true
+    touch /data/vendor/vita_tuned_v3
+fi
+
+if [ -f /vita_storage/android/microg-addon.tar.gz ] && [ ! -f /data/vendor/vita_microg_installed ]; then
+    mkdir -p /data/local/tmp/microg
+    if tar -xzf /vita_storage/android/microg-addon.tar.gz -C /data/local/tmp/microg; then
+        for apk in /data/local/tmp/microg/*.apk; do
+            [ -f "$apk" ] && pm install -r "$apk" >/dev/null 2>&1 || true
+        done
+        pm grant com.google.android.gms android.permission.FAKE_PACKAGE_SIGNATURE >/dev/null 2>&1 || true
+        pm grant com.android.vending android.permission.FAKE_PACKAGE_SIGNATURE >/dev/null 2>&1 || true
+        touch /data/vendor/vita_microg_installed
+    fi
+    rm -rf /data/local/tmp/microg
+fi

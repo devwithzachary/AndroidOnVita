@@ -40,6 +40,8 @@ DEVICE_MANIFEST_FILE := $(LOCAL_PATH)/manifest.xml
 # Graphics (hwcomposer.vita + SGX543 GLES 2.0, SwiftShader fallback)
 TARGET_USES_HWC2 := true
 TARGET_USES_DRM_HWCOMPOSER := true
+VSYNC_EVENT_PHASE_OFFSET_NS := 2000000
+SF_VSYNC_EVENT_PHASE_OFFSET_NS := 6000000
 
 # Audio (XML audio policy)
 USE_XML_AUDIO_POLICY_CONF := 1

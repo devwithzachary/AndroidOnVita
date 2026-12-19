@@ -1,0 +1,117 @@
+diff --git a/libc/bionic/ioctl.cpp b/libc/bionic/ioctl.cpp
+index db85132..cdf004b 100644
+--- a/libc/bionic/ioctl.cpp
++++ b/libc/bionic/ioctl.cpp
+@@ -26,15 +26,110 @@
+  * SUCH DAMAGE.
+  */
+ 
+-#include <sys/ioctl.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <linux/ashmem.h>
+ #include <stdarg.h>
++#include <stdint.h>
++#include <string.h>
++#include <sys/ioctl.h>
++#include <sys/mman.h>
++#include <sys/stat.h>
++#include <unistd.h>
++
++#ifndef F_ADD_SEALS
++#define F_ADD_SEALS 1033
++#endif
++#ifndef F_GET_SEALS
++#define F_GET_SEALS 1034
++#endif
++#ifndef F_SEAL_WRITE
++#define F_SEAL_WRITE 0x0008
++#endif
++#ifndef F_SEAL_FUTURE_WRITE
++#define F_SEAL_FUTURE_WRITE 0x0010
++#endif
+ 
+ extern "C" int __ioctl(int, int, void *);
+ 
++static int is_ashmem_ioctl(unsigned int req) {
++  return req == static_cast<unsigned int>(ASHMEM_GET_PROT_MASK) ||
++         req == static_cast<unsigned int>(ASHMEM_SET_PROT_MASK) ||
++         req == static_cast<unsigned int>(ASHMEM_GET_SIZE) ||
++         req == static_cast<unsigned int>(ASHMEM_SET_SIZE) ||
++         req == static_cast<unsigned int>(ASHMEM_PIN) ||
++         req == static_cast<unsigned int>(ASHMEM_UNPIN) ||
++         req == static_cast<unsigned int>(ASHMEM_GET_PIN_STATUS) ||
++         req == static_cast<unsigned int>(ASHMEM_SET_NAME) ||
++         req == static_cast<unsigned int>(ASHMEM_GET_NAME);
++}
++
+ int ioctl(int fd, int request, ...) {
+   va_list ap;
+   va_start(ap, request);
+   void* arg = va_arg(ap, void*);
+   va_end(ap);
+-  return __ioctl(fd, request, arg);
++
++  int prev_errno = errno;
++  int rc = __ioctl(fd, request, arg);
++  if (rc == -1 && errno == ENOTTY) {
++    unsigned int req = static_cast<unsigned int>(request);
++    if (is_ashmem_ioctl(req)) {
++      int seals = fcntl(fd, F_GET_SEALS);
++      if (seals < 0) {
++        errno = ENOTTY;
++        return -1;
++      }
++      if (req == static_cast<unsigned int>(ASHMEM_GET_PROT_MASK)) {
++        errno = prev_errno;
++        return (seals & (F_SEAL_WRITE | F_SEAL_FUTURE_WRITE)) ? PROT_READ : (PROT_READ | PROT_WRITE);
++      }
++      if (req == static_cast<unsigned int>(ASHMEM_SET_PROT_MASK)) {
++        int prot = static_cast<int>(reinterpret_cast<uintptr_t>(arg));
++        if (!(prot & PROT_WRITE)) {
++          if (fcntl(fd, F_ADD_SEALS, F_SEAL_FUTURE_WRITE) < 0 && errno == EINVAL) {
++            if (fcntl(fd, F_ADD_SEALS, F_SEAL_WRITE) < 0) {
++              return -1;
++            }
++          }
++        }
++        errno = prev_errno;
++        return 0;
++      }
++      if (req == static_cast<unsigned int>(ASHMEM_GET_SIZE)) {
++        struct stat st;
++        if (fstat(fd, &st) == 0) {
++          errno = prev_errno;
++          return static_cast<int>(st.st_size);
++        }
++        return -1;
++      }
++      if (req == static_cast<unsigned int>(ASHMEM_SET_SIZE)) {
++        size_t sz = reinterpret_cast<uintptr_t>(arg);
++        if (ftruncate(fd, static_cast<off_t>(sz)) == 0) {
++          errno = prev_errno;
++          return 0;
++        }
++        return -1;
++      }
++      if (req == static_cast<unsigned int>(ASHMEM_PIN) ||
++          req == static_cast<unsigned int>(ASHMEM_UNPIN) ||
++          req == static_cast<unsigned int>(ASHMEM_GET_PIN_STATUS)) {
++        errno = prev_errno;
++        return ASHMEM_NOT_PURGED;
++      }
++      if (req == static_cast<unsigned int>(ASHMEM_SET_NAME)) {
++        errno = prev_errno;
++        return 0;
++      }
++      if (req == static_cast<unsigned int>(ASHMEM_GET_NAME)) {
++        if (arg) {
++          memcpy(arg, "ashmem", 7);
++        }
++        errno = prev_errno;
++        return 0;
++      }
++    }
++  }
++  return rc;
+ }

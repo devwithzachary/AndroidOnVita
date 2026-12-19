@@ -17,6 +17,7 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -26,6 +27,7 @@
 #include <map>
 #include <mutex>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 #include <cutils/native_handle.h>
@@ -108,6 +110,13 @@ struct CachedTextureBo {
     uint32_t tex_stride = 0;
     uint32_t bpp = 0;
     bool is_dram = false;
+    void* map = nullptr;
+};
+
+struct PrimeCacheSlot {
+    int fd = -1;
+    ino_t ino = 0;
+    uint32_t handle = 0;
 };
 
 struct VitaLayer {
@@ -130,6 +139,12 @@ struct VitaLayer {
     bool damageValid = false;
     bool damageEmpty = false;
     hwc_rect_t damageRect{0, 0, 0, 0};
+    int mappedFd = -1;
+    ino_t mappedIno = 0;
+    size_t mappedSize = 0;
+    void* mappedPtr = nullptr;
+    PrimeCacheSlot primeSlots[4]{};
+    uint32_t nextPrimeEvict = 0;
 };
 
 class VitaHwcDevice {
@@ -188,9 +203,14 @@ public:
                 close(kv.second.acquireFence);
                 kv.second.acquireFence = -1;
             }
+            unmapSrcCache(kv.second.mappedFd, kv.second.mappedIno,
+                          kv.second.mappedSize, kv.second.mappedPtr);
+            clearLayerPrimeCache(kv.second);
             destroyTextureBo(kv.second.texBo);
         }
         mLayers.clear();
+        unmapSrcCache(mClientMappedFd, mClientMappedIno,
+                      mClientMappedSize, mClientMappedPtr);
         destroyTextureBo(mClientTexBo);
 
         if (mClientFence >= 0) {
@@ -327,11 +347,27 @@ public:
         return HWC2_ERROR_NONE;
     }
 
+    static void writeDisplaySleep(bool off) {
+        int fd = open("/sys/bus/platform/devices/e5020000.display/sleep_mode", O_WRONLY);
+        if (fd >= 0) {
+            const char* val = off ? "1" : "0";
+            ssize_t n = write(fd, val, 1);
+            (void)n;
+            close(fd);
+        }
+    }
+
     int32_t setPowerMode(hwc2_display_t display, int32_t mode) {
         if (display != kPrimaryDisplayId) return HWC2_ERROR_BAD_DISPLAY;
         switch (mode) {
             case HWC2_POWER_MODE_OFF:
+                mDisplayOff = true;
+                writeDisplaySleep(true);
+                return HWC2_ERROR_NONE;
             case HWC2_POWER_MODE_ON:
+                mDisplayOff = false;
+                writeDisplaySleep(false);
+                return HWC2_ERROR_NONE;
             case HWC2_POWER_MODE_DOZE:
             case HWC2_POWER_MODE_DOZE_SUSPEND:
                 return HWC2_ERROR_NONE;
@@ -442,6 +478,9 @@ public:
         if (it->second.acquireFence >= 0) {
             close(it->second.acquireFence);
         }
+        unmapSrcCache(it->second.mappedFd, it->second.mappedIno,
+                      it->second.mappedSize, it->second.mappedPtr);
+        clearLayerPrimeCache(it->second);
         destroyTextureBo(it->second.texBo);
         mLayers.erase(it);
         return HWC2_ERROR_NONE;
@@ -543,6 +582,10 @@ public:
         std::sort(sorted.begin(), sorted.end(),
                   [](const VitaLayer* a, const VitaLayer* b) { return a->zOrder < b->zOrder; });
 
+        if (mDisplayOff) {
+            return HWC2_ERROR_NONE;
+        }
+
         if (!mCrtcSet && sorted.empty()) {
             return HWC2_ERROR_NONE;
         }
@@ -633,7 +676,9 @@ public:
             if (mClientDirty || !mClientTexValid) {
                 const hwc_rect_t noDamage{0, 0, 0, 0};
                 ok = uploadBufferToBo(mClientTarget, mClientTexBo, &mClientTexValid,
-                                      &mClientTexFmt, false, false, noDamage);
+                                      &mClientTexFmt, false, false, noDamage,
+                                      mClientMappedFd, mClientMappedIno,
+                                      mClientMappedSize, mClientMappedPtr);
                 if (ok) {
                     mClientDirty = false;
                 }
@@ -649,7 +694,35 @@ public:
             }
         }
 
-        for (VitaLayer* layer : sorted) {
+        size_t startIdx = 0U;
+        if (!hasClientLayers && !sorted.empty()) {
+            for (size_t idx = sorted.size(); idx > 0U; --idx) {
+                const VitaLayer* layer = sorted[idx - 1U];
+                if (layer->displayFrame.left > 0 || layer->displayFrame.top > 0 ||
+                    layer->displayFrame.right < static_cast<int32_t>(mWidth) ||
+                    layer->displayFrame.bottom < static_cast<int32_t>(mHeight) ||
+                    layer->planeAlpha < 0.999f) {
+                    continue;
+                }
+                bool isOpaque = false;
+                if (layer->validatedType == HWC2_COMPOSITION_SOLID_COLOR) {
+                    isOpaque = (layer->color.a == 255U);
+                } else if (layer->validatedType == HWC2_COMPOSITION_DEVICE &&
+                           canComposeBuffer(layer->buffer)) {
+                    const auto* hnd = reinterpret_cast<const private_handle_t*>(layer->buffer);
+                    isOpaque = (layer->blendMode == HWC2_BLEND_MODE_NONE ||
+                                hnd->format == HAL_PIXEL_FORMAT_RGBX_8888 ||
+                                hnd->format == HAL_PIXEL_FORMAT_RGB_565);
+                }
+                if (isOpaque) {
+                    startIdx = idx - 1U;
+                    break;
+                }
+            }
+        }
+
+        for (size_t idx = startIdx; idx < sorted.size(); ++idx) {
+            VitaLayer* layer = sorted[idx];
             if (layer->validatedType == HWC2_COMPOSITION_CLIENT) {
                 continue;
             }
@@ -678,20 +751,64 @@ public:
 
             if (layer->validatedType == HWC2_COMPOSITION_DEVICE &&
                 canComposeBuffer(layer->buffer)) {
-                if (layer->bufferDirty || !layer->texBoValid) {
-                    if (!uploadBufferToBo(layer->buffer, layer->texBo, &layer->texBoValid,
-                                          &layer->texFmt, layer->damageValid, layer->damageEmpty,
-                                          layer->damageRect)) {
-                        continue;
-                    }
-                    layer->bufferDirty = false;
-                    layer->damageValid = false;
-                    layer->damageEmpty = false;
-                }
-                const uint32_t texFmt = layer->texFmt;
+                const auto* hnd = reinterpret_cast<const private_handle_t*>(layer->buffer);
+                CachedTextureBo primeBo{};
+                const CachedTextureBo* activeBo = &layer->texBo;
+                uint32_t texFmt = layer->texFmt;
 
-                const float tw = static_cast<float>(layer->texBo.width);
-                const float th = static_cast<float>(layer->texBo.height);
+                bool usedPrime = false;
+                if ((hnd->flags & private_handle_t::PRIV_FLAGS_VITA_PRIME) != 0) {
+                    const uint32_t primeHandle = importLayerPrimeCached(*layer, hnd->fd);
+                    if (primeHandle != 0U) {
+                        const uint32_t bpp = bytesPerPixelForFormat(hnd->format);
+                        if (layer->texBo.handle != 0) {
+                            destroyTextureBo(layer->texBo);
+                            layer->texBoValid = false;
+                        }
+                        primeBo.handle = primeHandle;
+                        primeBo.width = static_cast<uint32_t>(hnd->width);
+                        primeBo.height = static_cast<uint32_t>(hnd->height);
+                        primeBo.tex_stride = static_cast<uint32_t>(hnd->stride) * bpp;
+                        primeBo.bpp = bpp;
+                        primeBo.is_dram = false;
+                        activeBo = &primeBo;
+                        if (hnd->format == HAL_PIXEL_FORMAT_RGB_565) {
+                            texFmt = VITA_PTLA_FMT_RGB565;
+                        } else if (hnd->format == HAL_PIXEL_FORMAT_BGRA_8888) {
+                            texFmt = VITA_PTLA_FMT_ARGB8888;
+                        } else {
+                            texFmt = VITA_TEX_FMT_ABGR8888;
+                        }
+                        layer->bufferDirty = false;
+                        layer->damageValid = false;
+                        layer->damageEmpty = false;
+                        usedPrime = true;
+
+                        static bool s_logged_hwc_prime = false;
+                        if (!s_logged_hwc_prime) {
+                            s_logged_hwc_prime = true;
+                            ALOGI("hwcomposer.vita: zero-copy CDRAM PRIME compositing active");
+                        }
+                    }
+                }
+
+                if (!usedPrime) {
+                    if (layer->bufferDirty || !layer->texBoValid) {
+                        if (!uploadBufferToBo(layer->buffer, layer->texBo, &layer->texBoValid,
+                                              &layer->texFmt, layer->damageValid, layer->damageEmpty,
+                                              layer->damageRect, layer->mappedFd, layer->mappedIno,
+                                              layer->mappedSize, layer->mappedPtr)) {
+                            continue;
+                        }
+                        layer->bufferDirty = false;
+                        layer->damageValid = false;
+                        layer->damageEmpty = false;
+                    }
+                    texFmt = layer->texFmt;
+                }
+
+                const float tw = static_cast<float>(activeBo->width);
+                const float th = static_cast<float>(activeBo->height);
                 float u0 = (layer->sourceCrop.right > layer->sourceCrop.left)
                                ? (layer->sourceCrop.left / tw)
                                : 0.0f;
@@ -712,7 +829,6 @@ public:
                 u1 = clamp01(u1);
                 v1 = clamp01(v1);
 
-                const auto* hnd = reinterpret_cast<const private_handle_t*>(layer->buffer);
                 const bool isOpaqueFmt = (hnd->format == HAL_PIXEL_FORMAT_RGBX_8888 ||
                                           hnd->format == HAL_PIXEL_FORMAT_RGB_565);
 
@@ -739,7 +855,7 @@ public:
 
                 emitQuad(dx0, dy0, dx1, dy1, u0, v0, u1, v1,
                          1.0f, 1.0f, 1.0f, 1.0f,
-                         &layer->texBo, texFmt, flags, frag);
+                         activeBo, texFmt, flags, frag);
             }
         }
 
@@ -806,6 +922,7 @@ private:
 
     std::mutex mLock;
     std::map<hwc2_layer_t, VitaLayer> mLayers;
+    std::unordered_map<uint32_t, int> mPrimeHandleRefs;
     std::vector<hwc2_layer_t> mChangedLayers;
     hwc2_layer_t mNextLayerId = 1;
 
@@ -814,7 +931,12 @@ private:
     CachedTextureBo mClientTexBo;
     bool mClientDirty = true;
     bool mClientTexValid = false;
+    bool mDisplayOff = false;
     uint32_t mClientTexFmt = VITA_TEX_FMT_ABGR8888;
+    int mClientMappedFd = -1;
+    ino_t mClientMappedIno = 0;
+    size_t mClientMappedSize = 0;
+    void* mClientMappedPtr = nullptr;
     bool mFlipPending = false;
 
     std::mutex mVsyncMutex;
@@ -828,6 +950,75 @@ private:
     hwc2_callback_data_t mHotplugData = nullptr;
     HWC2_PFN_REFRESH mRefreshCallback = nullptr;
     hwc2_callback_data_t mRefreshData = nullptr;
+
+    uint32_t acquirePrimeHandle(int fd) {
+        if (fd < 0 || mDrmFd < 0) return 0U;
+        struct drm_prime_handle imp{};
+        imp.fd = fd;
+        if (xioctl(mDrmFd, DRM_IOCTL_PRIME_FD_TO_HANDLE, &imp) < 0 || imp.handle == 0U) {
+            return 0U;
+        }
+        mPrimeHandleRefs[imp.handle] += 1;
+        return imp.handle;
+    }
+
+    void releasePrimeHandle(uint32_t handle) {
+        if (handle == 0U) return;
+        auto it = mPrimeHandleRefs.find(handle);
+        if (it != mPrimeHandleRefs.end()) {
+            if (--it->second > 0) {
+                return;
+            }
+            mPrimeHandleRefs.erase(it);
+        }
+        if (mDrmFd >= 0) {
+            struct drm_gem_close cl{};
+            cl.handle = handle;
+            xioctl(mDrmFd, DRM_IOCTL_GEM_CLOSE, &cl);
+        }
+    }
+
+    void clearLayerPrimeCache(VitaLayer& layer) {
+        for (int i = 0; i < 4; ++i) {
+            if (layer.primeSlots[i].handle != 0U) {
+                releasePrimeHandle(layer.primeSlots[i].handle);
+            }
+            layer.primeSlots[i] = PrimeCacheSlot{};
+        }
+        layer.nextPrimeEvict = 0;
+    }
+
+    uint32_t importLayerPrimeCached(VitaLayer& layer, int fd) {
+        if (fd < 0) return 0U;
+        struct stat st{};
+        if (fstat(fd, &st) != 0) return 0U;
+        for (int i = 0; i < 4; ++i) {
+            if (layer.primeSlots[i].handle != 0U &&
+                layer.primeSlots[i].fd == fd &&
+                layer.primeSlots[i].ino == st.st_ino) {
+                return layer.primeSlots[i].handle;
+            }
+        }
+        const uint32_t h = acquirePrimeHandle(fd);
+        if (h == 0U) return 0U;
+        int slot = -1;
+        for (int i = 0; i < 4; ++i) {
+            if (layer.primeSlots[i].handle == 0U) {
+                slot = i;
+                break;
+            }
+        }
+        if (slot < 0) {
+            slot = static_cast<int>(layer.nextPrimeEvict++ & 3U);
+            if (layer.primeSlots[slot].handle != 0U) {
+                releasePrimeHandle(layer.primeSlots[slot].handle);
+            }
+        }
+        layer.primeSlots[slot].fd = fd;
+        layer.primeSlots[slot].ino = st.st_ino;
+        layer.primeSlots[slot].handle = h;
+        return h;
+    }
 
     bool initKms() {
         struct drm_mode_card_res res{};
@@ -1053,6 +1244,9 @@ private:
     }
 
     void destroyTextureBo(CachedTextureBo& bo) {
+        if (bo.map && bo.map != MAP_FAILED && bo.size > 0) {
+            munmap(bo.map, static_cast<size_t>(bo.size));
+        }
         if (bo.handle != 0 && mDrmFd >= 0) {
             struct drm_gem_close cl{};
             cl.handle = bo.handle;
@@ -1097,9 +1291,40 @@ private:
         return true;
     }
 
+    static void unmapSrcCache(int& mappedFd, ino_t& mappedIno, size_t& mappedSize,
+                              void*& mappedPtr) {
+        if (mappedPtr && mappedPtr != MAP_FAILED && mappedSize > 0) {
+            munmap(mappedPtr, mappedSize);
+        }
+        mappedFd = -1;
+        mappedIno = 0;
+        mappedSize = 0;
+        mappedPtr = nullptr;
+    }
+
+    static void* mapSrcCached(int fd, size_t size, int& mappedFd, ino_t& mappedIno,
+                              size_t& mappedSize, void*& mappedPtr) {
+        if (fd < 0 || size == 0) return MAP_FAILED;
+        struct stat st{};
+        if (fstat(fd, &st) != 0) return MAP_FAILED;
+        if (mappedPtr && mappedPtr != MAP_FAILED && mappedFd == fd &&
+            mappedIno == st.st_ino && mappedSize == size) {
+            return mappedPtr;
+        }
+        unmapSrcCache(mappedFd, mappedIno, mappedSize, mappedPtr);
+        void* p = mmap(nullptr, size, PROT_READ, MAP_SHARED, fd, 0);
+        if (p == MAP_FAILED) return MAP_FAILED;
+        mappedFd = fd;
+        mappedIno = st.st_ino;
+        mappedSize = size;
+        mappedPtr = p;
+        return p;
+    }
+
     bool uploadBufferToBo(buffer_handle_t buf, CachedTextureBo& bo, bool* ioTexValid,
                           uint32_t* outTexFmt, bool damageValid, bool damageEmpty,
-                          const hwc_rect_t& damageRect) {
+                          const hwc_rect_t& damageRect, int& mappedFd,
+                          ino_t& mappedIno, size_t& mappedSize, void*& mappedPtr) {
         const auto* hnd = reinterpret_cast<const private_handle_t*>(buf);
         const uint32_t bpp = bytesPerPixelForFormat(hnd->format);
         if (bpp == 0U || hnd->fd < 0) return false;
@@ -1145,8 +1370,8 @@ private:
             uh = static_cast<uint32_t>(cy1 - cy0);
         }
 
-        void* srcMap = mmap(nullptr, static_cast<size_t>(hnd->size), PROT_READ, MAP_SHARED,
-                            hnd->fd, 0);
+        void* srcMap = mapSrcCached(hnd->fd, static_cast<size_t>(hnd->size),
+                                    mappedFd, mappedIno, mappedSize, mappedPtr);
         if (srcMap == MAP_FAILED) {
             ALOGW("mmap layer fd=%d size=%d failed: %s", hnd->fd, hnd->size, strerror(errno));
             return false;
@@ -1175,23 +1400,26 @@ private:
         }
 
         if (!uploaded) {
-            void* dstMap = mmap(nullptr, static_cast<size_t>(bo.size), PROT_READ | PROT_WRITE,
-                                MAP_SHARED, mDrmFd, static_cast<off_t>(bo.mmap_offset));
-            if (dstMap != MAP_FAILED) {
+            if (!bo.map) {
+                void* m = mmap(nullptr, static_cast<size_t>(bo.size), PROT_READ | PROT_WRITE,
+                               MAP_SHARED, mDrmFd, static_cast<off_t>(bo.mmap_offset));
+                if (m != MAP_FAILED) {
+                    bo.map = m;
+                }
+            }
+            if (bo.map && bo.map != MAP_FAILED) {
                 const uint8_t* srcBytes = static_cast<const uint8_t*>(srcMap);
-                uint8_t* dstBytes = static_cast<uint8_t*>(dstMap);
+                uint8_t* dstBytes = static_cast<uint8_t*>(bo.map);
                 const uint32_t rowBytes = uw * bpp;
                 const size_t colOff = static_cast<size_t>(ux) * bpp;
                 for (uint32_t y = uy; y < uy + uh; ++y) {
                     memcpy(dstBytes + static_cast<size_t>(y) * bo.tex_stride + colOff,
                            srcBytes + static_cast<size_t>(y) * srcStride + colOff, rowBytes);
                 }
-                munmap(dstMap, static_cast<size_t>(bo.size));
                 uploaded = true;
             }
         }
 
-        munmap(srcMap, static_cast<size_t>(hnd->size));
         if (!uploaded) return false;
 
         *ioTexValid = true;

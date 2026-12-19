@@ -23,6 +23,8 @@ LOCAL_SHARED_LIBRARIES := \
 
 LOCAL_CFLAGS := \
     -DLOG_TAG=\"hwcomposer.vita\" \
+    -O2 \
+    -mfpu=neon \
     -Wall \
     -Wextra \
     -Werror \

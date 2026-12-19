@@ -1,35 +1,90 @@
 # AndroidOnVita Roadmap
 
-This roadmap outlines the phased bring-up plan for running **Android 8.1 Oreo (API 27) Go Edition (LineageOS 15.1)** on the PlayStation Vita 1000 (OLED), PlayStation Vita 2000 (Slim LCD), and PlayStation TV (VTE-1000 HDMI) using the Linux 6.12 kernel and clean-room hardware drivers from **[LinuxOnVita](https://github.com/devwithzachary/LinuxOnVita)**.
+This roadmap tracks completed bring-up work and the release plan from **`v0.1.0`** to a smooth, stable **`v1.0.0`** on **Android 8.1 Oreo (API 27) Go Edition (LineageOS 15.1)** across PlayStation Vita 1000 (OLED), PlayStation Vita 2000 (Slim LCD), and PlayStation TV (VTE-1000 HDMI), powered by **[LinuxOnVita](https://github.com/devwithzachary/LinuxOnVita)** (Linux 6.12).
 
 > [!IMPORTANT]
-> **Current Status:** Linux 6.12 kernel, `hwcomposer.vita` HWC2, SGX543 `libEGL_vita.so`, Marvell SD8787 Wi-Fi, and Wi-Fi ADB were verified on physical PS Vita 1000 hardware during our initial Android 10 Go bring-up (archived in `archive/android-10-go/`). Based on hardware CPU/GPU profiling (`200-823 ms` Java UI layout and `SkiaGL` shader complexity on the 444 MHz Cortex-A9), we are now transitioning the Android userland to **Android 8.1 Go (LineageOS 15.1)**.
+> **Current Status: `v0.1.0` Released**
+> `AndroidOnVita v0.1.0` is out with zero-copy CDRAM `DRM_PRIME` graphics (`24 ms` median launcher / `53 ms` median SystemUI on physical PS Vita 1000), Wi-Fi, Wi-Fi ADB, battery reporting, TinyALSA audio HAL, display sleep/wake, PS button LED, Vita 2000 I2C PWM lights HAL, CPUFreq power HAL, pre-installed **F-Droid**, **optional microG**, and the `AndroidOnVita.vpk` installer/downloader. (Initial Android 10 Go bring-up is preserved in `archive/android-10-go/`.)
 
 ---
 
-## Bring-Up Pipeline
+## `v0.1.0` to `v1.0.0` Release Pipeline
 
 ```mermaid
 flowchart LR
-    P0["Phase 0 (Current Gate)\nLinuxOnVita v2.0.0\nAudio + Battery + Sleep"] --> P1["Phase 1\nAndroid Kernel Fragment\n& Headless Init Boot"]
-    P1 --> P2["Phase 2\nvita-drm HWC2 + Gralloc\n& SGX543 GLES 2.0 UI"]
-    P2 --> P3["Phase 3\nWi-Fi, BT, Audio, Battery\n& Gamepad HALs"]
-    P3 --> P4["Phase 4\nAndroid 8.1 Go Tuning\nzRAM, LMKD & App Store"]
-    P4 --> P5["Phase 5\nAndroidOnVita.vpk\n& PSTV Support"]
+    V01["v0.1.0 (Released)\nAndroid 8.1 Go + Zero-Copy\nCDRAM PRIME + F-Droid"] --> V02["v0.2.0\nUI Glitches, OMX Codecs\n& Storage Sizing"]
+    V02 --> V03["v0.3.0\nVita 2000, PSTV\n& Bluetooth HAL"]
+    V03 --> V04["v0.4.0\nUSB ADB/MTP, IMU Sensors\n& VitaSettings"]
+    V04 --> V05["v0.5.0\nH.264 Hardware Decode\n& Deep Sleep"]
+    V05 --> V10["v1.0.0 (Stable)\nSELinux Enforcing, Signing\n& Recovery Menu"]
 ```
 
 ---
 
-## Release Milestones Overview
+## Completed Bring-Up Phases (`v0.1.0`)
 
 | Phase | Status | Milestone Theme | Primary Deliverables |
 | :--- | :--- | :--- | :--- |
-| **Phase 0** | **Ready (2.0.0 Branch)** | **`LinuxOnVita v2.0.0` Hardware Completion** | Native `WM1803E` + HDMI audio (`snd-soc-vita`), Syscon battery fuel gauge (`power_supply`), `PM_SUSPEND_MEM` deep sleep, and remaining SGX543 3D GPU polish in `../vita-linux`. |
-| **Phase 1** | **In Progress** | **Android Kernel Fragment & Headless Init Boot** | Enable `binderfs`, `sync_file`, `CONFIG_BPF_SYSCALL`, and cgroup tuning on the Linux 6.12 kernel; boot minimal Android 10 `init`, `adbd` over Wi-Fi, and `logcat` on physical Vita hardware. |
-| **Phase 2** | **Transitioning to 8.1 Go** | **Display, Touch & SGX543 Graphics Stack** | `hwcomposer.vita` (HWC2) and `libEGL_vita` (SGX543 GLES 2.0) proven on hardware; adapting to Android 8.1 Go legacy `HWUI` (`OpenGLRenderer`) for responsive 2D UI. |
-| **Phase 3** | Planned | **Core Hardware HALs & Controls** | Wire up Marvell SD8787 Wi-Fi/Bluetooth HALs, TinyALSA audio HAL (`WM1803E` + 3.5mm jack sense + HDMI), Health/Battery HAL, Vita gamepad/touch `.kl`/`.idc` mapping, Slim LCD PWM backlight, and Power/Suspend HAL. |
-| **Phase 4** | Planned | **Android 8.1 Go Performance & De-Googled App Stack** | Tune `ro.config.low_ram=true`, LZ4 zRAM, `lmkd` thresholds, and CDRAM memory budgets; integrate **F-Droid** and **optional microG** (no GMS bloat); validate real-world app performance on physical hardware. |
-| **Phase 5** | Planned | **`AndroidOnVita.vpk` Installer & PSTV Polish** | Build the lightweight `AndroidOnVita.vpk` launcher/installer, on-device GitHub Releases downloader (`curl` resume + SHA-256) for SquashFS/EROFS `system.img`/`vendor.img` + optional microG, local `userdata.img`/`cache.img` creation, offline PC-transfer zip auto-detection, non-destructive OS upgrades, and PlayStation TV HDMI + controller-only UX. |
+| **Phase 0** | **Complete (`2.0.0`)** | **`LinuxOnVita v2.0.0` Hardware Baseline** | Native `WM1803E` + HDMI audio (`snd-soc-vita`), Syscon battery fuel gauge (`power_supply`), display sleep, and SGX543 3D GPU fixes in `../vita-linux`. |
+| **Phase 1** | **Complete** | **Android Kernel Fragment & Init Boot** | `binderfs`, `sync_file`, `memfd` `ashmem` compatibility, and Stage-1 BusyBox loopback boot on Linux 6.12 with Wi-Fi ADB and diagnostics. |
+| **Phase 2** | **Complete** | **Zero-Copy SGX543 Graphics Stack** | `hwcomposer.vita` (HWC2), `libEGL_vita` (SGX543 GLES 2.0), zero-copy CDRAM `DRM_PRIME` across `gralloc.default`/`libEGL_vita`/`hwcomposer.vita`, dirty-rect updates, and HWUI acceleration. |
+| **Phase 3** | **Complete** | **Core Hardware HALs & Controls** | Marvell SD8787 Wi-Fi, TinyALSA audio (`WM1803E` + 3.5mm jack + HDMI), Battery HAL, Vita gamepad/touch mapping, Media volume default, Slim LCD PWM backlight, PS LED, and Power/Sleep HALs. |
+| **Phase 4** | **Complete** | **De-Googled Stack & Performance Tuning** | `ro.config.low_ram=true`, LZ4 zRAM, AOT system app compilation, `userdata.img` writeback tuning (`2 GB` default), pre-installed **F-Droid**, and **optional microG** addon. |
+| **Phase 5** | **Released (`v0.1.0`)** | **`AndroidOnVita.vpk` & Release Tooling** | Lightweight `AndroidOnVita.vpk` (~11 MB) with OS image status & resumable Wi-Fi downloader, plus standalone `system.img`/`vendor.img` and offline zip packaging. |
+
+---
+
+## Milestones to `v1.0.0`
+
+| Version | Status | Focus | Key `LinuxOnVita` Dependency |
+| :--- | :--- | :--- | :--- |
+| **`v0.2.0`** | **Next** | Visual polish, `OMX` media codecs, `lmkd` tuning, configurable `userdata.img`, SHA-256 VPK verification | None (Android userspace & VPK only) |
+| **`v0.3.0`** | Planned | Vita 2000 LCD validation, PSTV HDMI/USB/Ethernet validation, Bluetooth audio & controllers | `LinuxOnVita v2.0.0` (`btmrvl_sdio` SD8787 coexistence) |
+| **`v0.4.0`** | Planned | Wired USB ADB & MTP, 6-axis IMU/compass sensors HAL, `VitaSettings` app | `LinuxOnVita v2.1.0` (USB Gadget + `SceMotion` IMU) |
+| **`v0.5.0`** | Planned | Hardware H.264 video decode (`OMX` over `v4l2_m2m`), full `PM_SUSPEND_MEM` deep sleep | `LinuxOnVita v2.2.0` (Toshiba Venezia H.264 DSP) |
+| **`v1.0.0`** | Planned | SELinux enforcing, release signing keys, secure ADB toggle, `L + R` recovery menu, optional `MSIF`/camera/`DMAC` | `LinuxOnVita v2.3.0` (`MSIF`, `SceCamera`, `DMAC`, OLED calibration) |
+
+---
+
+### `v0.2.0` - Visual Polish, Media Decoding & Memory Smoothness
+- **Graphics glitch fixes**: Track down and resolve remaining rendering artifacts introduced by HWUI hardware layers and zero-copy CDRAM `DRM_PRIME` buffers (Quick Settings, transitions, dialogs).
+- **`OMX` media codec registration**: Declare `android.hardware.media.omx@1.0` (`IOmx` / `IOmxStore`) in `device/sony/vita/manifest.xml` so `OMX.google.*` decoders work for OGG ringtones, UI click sounds, and local media playback.
+- **Memory & frame-time tuning**: Tune `lmkd` / `vmpressure` thresholds and keep profiling `dumpsys gfxinfo` across Launcher, SystemUI, Settings, and F-Droid to minimize jank and background reloads on 512 MB RAM.
+- **Configurable `userdata.img` sizing & checksum verification**: Replace the fixed `2 GB` creation default with a `2 GB` / `4 GB` / `8 GB` picker in `AndroidOnVita.vpk` (respecting FAT32 `< 4 GB` limits) and verify downloaded `.sha256` checksums automatically.
+
+### `v0.3.0` - Multi-Model Validation (Vita 2000 & PSTV) & Bluetooth
+- **PS Vita 2000 (Slim LCD)**: Verify runtime I2C1 `0x64` PWM brightness slider behavior on physical hardware and confirm PS Vita 1000 (OLED) and PSTV hide/ignore PWM brightness controls.
+- **PlayStation TV (PSTV)**: Validate 1280x720p60 HDMI (`ADV7533`), HDMI digital audio, rear USB-A host HID/gamepads, `RTL8152` Ethernet, AC-powered / no-battery telemetry, and controller-only navigation.
+- **Bluetooth audio & controllers**: Resolve SD8787 `btmrvl_sdio` + `mwifiex_sdio` coexistence and enable Android Bluetooth (`bluetooth.default` + `android.hardware.bluetooth@1.0`) for wireless headphones and DualShock/HID controllers.
+
+### `v0.4.0` - Wired USB ADB/MTP, Motion Sensors & `VitaSettings`
+- **Wired USB ADB & MTP**: Wire `LinuxOnVita v2.1.0` USB 2.0 Gadget (`ConfigFS`) into Android USB modes for cable-based ADB debugging and MTP PC file transfer.
+- **Motion sensors HAL (`sensors.vita`)**: Expose `LinuxOnVita v2.1.0` 6-axis `SceMotion` IMU + 3-axis compass (`IIO` / `evdev`) to Android for tilt/gyro games, compass, and optional auto-rotate.
+- **`VitaSettings` system app**: Provide a lightweight device-settings app for CPU/power profiles (`111-444 MHz`), PS button LED behavior, rear touchpad mode, model-specific display options, and safe Reboot-to-VitaOS.
+
+### `v0.5.0` - Hardware H.264 Video & Full `PM_SUSPEND_MEM` Deep Sleep
+- **Hardware H.264 decoding**: Integrate `LinuxOnVita v2.2.0` Toshiba Venezia `v4l2_m2m` (`/dev/video0`) into an Android `OMX` component for low-CPU 544p60/720p60 playback in video apps, WebView, and Moonlight.
+- **True `PM_SUSPEND_MEM` standby**: Connect Android suspend/resume cleanly to kernel `PM_SUSPEND_MEM` (beyond panel `sleep_mode` blanking) for multi-day standby battery life and clean critical-battery shutdown.
+
+### `v1.0.0` - Stable Release Hardening
+- **SELinux enforcing**: Collect `audit2allow` policies from hardware testing in `device/sony/vita/sepolicy/` and transition from `androidboot.selinux=permissive` to `enforcing`.
+- **Signing keys & default security**: Generate persistent private Android release signing keys (stored outside git) so updates preserve user data and app signatures, and default to `ro.adb.secure=1` with Wi-Fi ADB exposed as an opt-in Developer Options toggle.
+- **`L + R` Stage-1 recovery/updater menu**: Allow holding `L + R` at boot to update OS images, toggle optional microG, pull `ux0:android/logs/`, or start a rescue shell.
+- **Optional `LinuxOnVita v2.3.0` hardware parity**: Support official Sony memory card boot (`MSIF`), front/rear cameras (`camera.vita`), SoC `DMAC` offload for lower-CPU SDIO/SPI/audio I/O, and Vita 1000 OLED sRGB color calibration.
+
+---
+
+## Dependencies on the `LinuxOnVita` Roadmap
+
+`AndroidOnVita` shares its Linux 6.12 kernel, Device Tree blobs, baremetal loaders, and Vita hardware drivers directly with **[LinuxOnVita](https://github.com/devwithzachary/LinuxOnVita)**:
+
+| `LinuxOnVita` Milestone | Upstream Kernel / Driver Deliverable | `AndroidOnVita` Consumer & Impact |
+| :--- | :--- | :--- |
+| **`v2.0.0`** (Active Base) | Merged `2.0.0` kernel branch + `btmrvl_sdio` SD8787 BT/Wi-Fi coexistence | Unblocks stable Bluetooth HAL (`v0.3.0`) without wedging `mwifiex_sdio` Wi-Fi. |
+| **`v2.1.0`** | 6-axis `SceMotion` IMU + 3-axis compass (`IIO` / `evdev`) | Enables Android `sensors.vita` HAL (`v0.4.0`) for gyro/tilt apps and compass. |
+| **`v2.1.0`** | Vita USB 2.0 Gadget (`ConfigFS` RNDIS/NCM, MTP, ADB) + PSTV USB Host | Unlocks wired USB ADB and MTP file transfer (`v0.4.0`). |
+| **`v2.2.0`** | Toshiba Venezia DSP `v4l2_m2m` stateful H.264 decoder (`/dev/video0`) | Enables Android `OMX` hardware video decode (`v0.5.0`) for YouTube, WebView video, and Moonlight. |
+| **`v2.3.0`** | Official Sony Memory Card (`MSIF`), `SceCamera` V4L2 (`640x480@60`), SoC `DMAC`, OLED color matrix | Enables Sony card boot, `camera.vita` HAL, lower-CPU SDIO/audio I/O, and OLED sRGB calibration (`v1.0.0`). |
 
 ---
 
