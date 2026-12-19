@@ -12,7 +12,7 @@ This roadmap tracks completed bring-up work and the release plan from **`v0.1.0`
 
 ```mermaid
 flowchart LR
-    V01["v0.1.0 (Released)\nAndroid 8.1 Go + Zero-Copy\nCDRAM PRIME + F-Droid"] --> V02["v0.2.0\nUI Glitches, OMX Codecs\n& Storage Sizing"]
+    V01["v0.1.0 (Released)\nAndroid 8.1 Go + Zero-Copy\nCDRAM PRIME + F-Droid"] --> V02["v0.2.0\nKernel Perf + 500MHz/BUS\nUI Polish & OMX Codecs"]
     V02 --> V03["v0.3.0\nVita 2000, PSTV\n& Bluetooth HAL"]
     V03 --> V04["v0.4.0\nUSB ADB/MTP, IMU Sensors\n& VitaSettings"]
     V04 --> V05["v0.5.0\nH.264 Hardware Decode\n& Deep Sleep"]
@@ -38,7 +38,7 @@ flowchart LR
 
 | Version | Status | Focus | Key `LinuxOnVita` Dependency |
 | :--- | :--- | :--- | :--- |
-| **`v0.2.0`** | **Next** | Visual polish, `OMX` media codecs, `lmkd` tuning, configurable `userdata.img`, SHA-256 VPK verification | None (Android userspace & VPK only) |
+| **`v0.2.0`** | **Next** | Shared kernel perf/latency overhaul, `222 MHz` BUS & opt-in `500 MHz` CPU, UI glitch fixes, `OMX` codecs, `lmkd` tuning, configurable `userdata.img`, SHA-256 VPK verification | `LinuxOnVita v2.1.0` kernel perf/overclock baseline (CPU `500 MHz`, `222 MHz` BUS, `PREEMPT`, `HRTIMERS`, MGLRU) |
 | **`v0.3.0`** | Planned | Vita 2000 LCD validation, PSTV HDMI/USB/Ethernet validation, Bluetooth audio & controllers | `LinuxOnVita v2.0.0` (`btmrvl_sdio` SD8787 coexistence) |
 | **`v0.4.0`** | Planned | Wired USB ADB & MTP, 6-axis IMU/compass sensors HAL, `VitaSettings` app | `LinuxOnVita v2.1.0` (USB Gadget + `SceMotion` IMU) |
 | **`v0.5.0`** | Planned | Hardware H.264 video decode (`OMX` over `v4l2_m2m`), full `PM_SUSPEND_MEM` deep sleep | `LinuxOnVita v2.2.0` (Toshiba Venezia H.264 DSP) |
@@ -46,7 +46,10 @@ flowchart LR
 
 ---
 
-### `v0.2.0` - Visual Polish, Media Decoding & Memory Smoothness
+### `v0.2.0` - Kernel Performance Overhaul, Visual Polish & Media Decoding
+- **Shared `LinuxOnVita v2.1.0` kernel latency & memory overhaul**: Inherit `CONFIG_HIGH_RES_TIMERS=y`, `CONFIG_NO_HZ_IDLE=y`, `CONFIG_HZ_300=y`, `CONFIG_PREEMPT=y`, Multi-Gen LRU (`CONFIG_LRU_GEN=y`), `CONFIG_ZRAM_MULTI_COMP=y` (`LZ4` hot + `ZSTD` cold recompression), `CONFIG_CPU_FREQ_GOV_SCHEDUTIL=y`, `CONFIG_NET_SCH_FQ_CODEL=y` + `CONFIG_TCP_CONG_BBR=y`, `CONFIG_KERNEL_LZ4=y` (faster boot decompression), production debug removal (`MMC_DEBUG`/`DYNAMIC_DEBUG`/`SLUB_DEBUG`/`SCHED_DEBUG`, keeping `DEBUG_PREEMPT` off, `UNWINDER_ARM`), `CONFIG_THUMB2_KERNEL=y` evaluation, Syscon idle touch/button polling throttling (`vita-syscon-ts` during sleep), and Cortex-A9/PL310 errata & prefetch tuning.
+- **Read-only image & kernel fragment optimization**: Switch `system.img`/`vendor.img` decompression to 4-core `CONFIG_SQUASHFS_DECOMP_MULTI_PERCPU=y`, evaluate **EROFS (LZ4)** for lower read amplification and faster cold app starts, and trim `configs/kernel/android.fragment` down to Android-only deltas (BinderFS, SELinux, netfilter, wakelocks) once shared capabilities (`PSI`, `PSTORE_RAM`, `CGROUPS`, `IPV6`, `OVERLAY_FS`, `FUSE_FS`, `SQUASHFS`, `SYNC_FILE`, `DMABUF_HEAPS`) move into `LinuxOnVita`'s base `vita_defconfig`.
+- **`222 MHz` System BUS & opt-in `500 MHz` CPU overclock**: Pull in `LinuxOnVita v2.1.0`'s verified `222 MHz` System BUS clock and opt-in `500 MHz` (+12.5%) CPU operating point (and wire `500 MHz` into `power.vita` / future `VitaSettings`).
 - **Graphics glitch fixes**: Track down and resolve remaining rendering artifacts introduced by HWUI hardware layers and zero-copy CDRAM `DRM_PRIME` buffers (Quick Settings, transitions, dialogs).
 - **`OMX` media codec registration**: Declare `android.hardware.media.omx@1.0` (`IOmx` / `IOmxStore`) in `device/sony/vita/manifest.xml` so `OMX.google.*` decoders work for OGG ringtones, UI click sounds, and local media playback.
 - **Memory & frame-time tuning**: Tune `lmkd` / `vmpressure` thresholds and keep profiling `dumpsys gfxinfo` across Launcher, SystemUI, Settings, and F-Droid to minimize jank and background reloads on 512 MB RAM.
@@ -58,9 +61,9 @@ flowchart LR
 - **Bluetooth audio & controllers**: Resolve SD8787 `btmrvl_sdio` + `mwifiex_sdio` coexistence and enable Android Bluetooth (`bluetooth.default` + `android.hardware.bluetooth@1.0`) for wireless headphones and DualShock/HID controllers.
 
 ### `v0.4.0` - Wired USB ADB/MTP, Motion Sensors & `VitaSettings`
-- **Wired USB ADB & MTP**: Wire `LinuxOnVita v2.1.0` USB 2.0 Gadget (`ConfigFS`) into Android USB modes for cable-based ADB debugging and MTP PC file transfer.
+- **Wired USB ADB & MTP**: Wire `LinuxOnVita v2.1.0` USB 2.0 Gadget (`ConfigFS` with `FunctionFS` / `CONFIG_USB_CONFIGFS_F_FS`) into Android USB modes for cable-based ADB debugging and MTP PC file transfer.
 - **Motion sensors HAL (`sensors.vita`)**: Expose `LinuxOnVita v2.1.0` 6-axis `SceMotion` IMU + 3-axis compass (`IIO` / `evdev`) to Android for tilt/gyro games, compass, and optional auto-rotate.
-- **`VitaSettings` system app**: Provide a lightweight device-settings app for CPU/power profiles (`111-444 MHz`), PS button LED behavior, rear touchpad mode, model-specific display options, and safe Reboot-to-VitaOS.
+- **`VitaSettings` system app**: Provide a lightweight device-settings app for CPU/power profiles (`111-500 MHz`), PS button LED behavior, rear touchpad mode, model-specific display options, and safe Reboot-to-VitaOS.
 
 ### `v0.5.0` - Hardware H.264 Video & Full `PM_SUSPEND_MEM` Deep Sleep
 - **Hardware H.264 decoding**: Integrate `LinuxOnVita v2.2.0` Toshiba Venezia `v4l2_m2m` (`/dev/video0`) into an Android `OMX` component for low-CPU 544p60/720p60 playback in video apps, WebView, and Moonlight.
@@ -81,8 +84,9 @@ flowchart LR
 | `LinuxOnVita` Milestone | Upstream Kernel / Driver Deliverable | `AndroidOnVita` Consumer & Impact |
 | :--- | :--- | :--- |
 | **`v2.0.0`** (Active Base) | Merged `2.0.0` kernel branch + `btmrvl_sdio` SD8787 BT/Wi-Fi coexistence | Unblocks stable Bluetooth HAL (`v0.3.0`) without wedging `mwifiex_sdio` Wi-Fi. |
+| **`v2.1.0`** | Shared kernel latency/MM overhaul (`PREEMPT`, `HRTIMERS`, MGLRU, parallel SquashFS) + `222 MHz` BUS & opt-in `500 MHz` CPU | Directly cuts Android UI/audio jitter, speeds up SquashFS `system.img` loads, reduces zRAM thrashing, and adds +12.5% CPU headroom (`v0.2.0`). |
 | **`v2.1.0`** | 6-axis `SceMotion` IMU + 3-axis compass (`IIO` / `evdev`) | Enables Android `sensors.vita` HAL (`v0.4.0`) for gyro/tilt apps and compass. |
-| **`v2.1.0`** | Vita USB 2.0 Gadget (`ConfigFS` RNDIS/NCM, MTP, ADB) + PSTV USB Host | Unlocks wired USB ADB and MTP file transfer (`v0.4.0`). |
+| **`v2.1.0`** | Vita USB 2.0 Gadget (`ConfigFS` + `FunctionFS` / `CONFIG_USB_CONFIGFS_F_FS` for RNDIS/NCM, MTP, ADB) + PSTV USB Host | Unlocks wired USB ADB and MTP file transfer (`v0.4.0`). |
 | **`v2.2.0`** | Toshiba Venezia DSP `v4l2_m2m` stateful H.264 decoder (`/dev/video0`) | Enables Android `OMX` hardware video decode (`v0.5.0`) for YouTube, WebView video, and Moonlight. |
 | **`v2.3.0`** | Official Sony Memory Card (`MSIF`), `SceCamera` V4L2 (`640x480@60`), SoC `DMAC`, OLED color matrix | Enables Sony card boot, `camera.vita` HAL, lower-CPU SDIO/audio I/O, and OLED sRGB calibration (`v1.0.0`). |
 
