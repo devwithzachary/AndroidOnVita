@@ -15,17 +15,25 @@
 
 #define VITA_CPUFREQ_GOV_PATH \
     "/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"
+#define VITA_TS_SLEEP_PATH \
+    "/sys/bus/platform/devices/vita-syscon-ts/sleep_mode"
+#define VITA_BTN_SLEEP_PATH \
+    "/sys/bus/platform/devices/vita-syscon-buttons/sleep_mode"
 
 static pthread_mutex_t g_power_lock = PTHREAD_MUTEX_INITIALIZER;
 static int g_interactive = 1;
 
-static void write_governor(const char *gov) {
-    int fd = open(VITA_CPUFREQ_GOV_PATH, O_WRONLY);
+static void write_sysfs_str(const char *path, const char *val) {
+    int fd = open(path, O_WRONLY);
     if (fd >= 0) {
-        ssize_t n = write(fd, gov, strlen(gov));
+        ssize_t n = write(fd, val, strlen(val));
         (void)n;
         close(fd);
     }
+}
+
+static void write_governor(const char *gov) {
+    write_sysfs_str(VITA_CPUFREQ_GOV_PATH, gov);
 }
 
 static void vita_power_init(struct power_module *module) {
@@ -33,6 +41,8 @@ static void vita_power_init(struct power_module *module) {
     pthread_mutex_lock(&g_power_lock);
     g_interactive = 1;
     write_governor("performance");
+    write_sysfs_str(VITA_TS_SLEEP_PATH, "0");
+    write_sysfs_str(VITA_BTN_SLEEP_PATH, "0");
     pthread_mutex_unlock(&g_power_lock);
     ALOGI("Initialized power.vita CPUFreq HAL");
 }
@@ -42,6 +52,8 @@ static void vita_set_interactive(struct power_module *module, int on) {
     pthread_mutex_lock(&g_power_lock);
     g_interactive = (on != 0) ? 1 : 0;
     write_governor(g_interactive ? "performance" : "powersave");
+    write_sysfs_str(VITA_TS_SLEEP_PATH, g_interactive ? "0" : "1");
+    write_sysfs_str(VITA_BTN_SLEEP_PATH, g_interactive ? "0" : "1");
     pthread_mutex_unlock(&g_power_lock);
 }
 

@@ -22,6 +22,9 @@ usage() {
     echo "  sync           - Sync LineageOS 15.1 source tree (sources/lineage/)"
     echo "  android        - Build LineageOS 15.1 system.img and vendor.img"
     echo "  microg         - Build optional microG addon archive (output/microg-addon.tar.gz)"
+    echo "  test-apps      - Download and verify 10-app test pack (output/test-apps/)"
+    echo "  install-tests  - Install test app pack over ADB (optional IP [--reinstall])"
+    echo "  bench          - Run automated ADB benchmarks and bug scan"
     echo "  release <ver>  - Package VPK, OS images, and offline release zip (output/release/)"
     echo "  shell-kernel   - Open an interactive shell in ${KERNEL_IMAGE}"
     echo "  shell-android  - Open an interactive shell in ${ANDROID_IMAGE}"
@@ -134,6 +137,18 @@ case "${CMD}" in
     microg)
         chmod +x "${ROOT_DIR}/scripts/build_microg_addon.sh"
         "${ROOT_DIR}/scripts/build_microg_addon.sh"
+        ;;
+    test-apps)
+        chmod +x "${ROOT_DIR}/scripts/fetch_test_apps.py"
+        python3 "${ROOT_DIR}/scripts/fetch_test_apps.py" "$@"
+        ;;
+    install-tests)
+        chmod +x "${ROOT_DIR}/scripts/install_test_apps.sh"
+        "${ROOT_DIR}/scripts/install_test_apps.sh" "$@"
+        ;;
+    bench)
+        chmod +x "${ROOT_DIR}/scripts/run_android_benchmarks.py"
+        python3 "${ROOT_DIR}/scripts/run_android_benchmarks.py" "$@"
         ;;
     release)
         chmod +x "${ROOT_DIR}/scripts/package_release.sh"

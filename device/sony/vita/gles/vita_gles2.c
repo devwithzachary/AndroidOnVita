@@ -19,6 +19,7 @@
 #include <ctype.h>
 #include <errno.h>
 #include <math.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -526,7 +527,27 @@ struct vita_gl_context {
   uint32_t yuv_gen[3];
 };
 
-static struct vita_gl_context *g_ctx;
+static __thread struct vita_gl_context *g_ctx;
+static pthread_once_t g_alpha_mask_once = PTHREAD_ONCE_INIT;
+static struct vita_glsl_compiled g_alpha_mask_compiled;
+static pthread_once_t g_solid_premult_once = PTHREAD_ONCE_INIT;
+static struct vita_glsl_compiled g_solid_premult_compiled;
+
+static void init_alpha_mask_shader(void) {
+  static const char kAlphaMaskFs[] =
+      "uniform vec4 c;\n"
+      "uniform sampler2D s;\n"
+      "void main() { gl_FragColor = c * texture2D(s, vec2(0.0)).a; }\n";
+  vita_glsl_compile_frag(kAlphaMaskFs, NULL, NULL, 0, &g_alpha_mask_compiled);
+}
+
+static void init_solid_premult_shader(void) {
+  static const char kSolidPremultFs[] =
+      "uniform vec4 c;\n"
+      "void main() { gl_FragColor = c; }\n";
+  vita_glsl_compile_frag(kSolidPremultFs, NULL, NULL, 0,
+                         &g_solid_premult_compiled);
+}
 static uint32_t g_trace_clip_drops;
 static uint32_t g_trace_draw_skips;
 
@@ -3444,19 +3465,8 @@ static void emit_draw_internal(GLenum mode, GLint first, GLsizei count,
          (prog->color_blend_mode == 2 && prog->uni_color_blend >= 0 &&
           prog->uniforms[prog->uni_color_blend].fval[3] >= 0.99f) ||
          prog->fs_alpha_mask)) {
-      static struct vita_glsl_compiled kAlphaMaskCompiled;
-      static int kAlphaMaskInit = 0;
-
-      if (!kAlphaMaskInit) {
-        static const char kAlphaMaskFs[] =
-            "uniform vec4 c;\n"
-            "uniform sampler2D s;\n"
-            "void main() { gl_FragColor = c * texture2D(s, vec2(0.0)).a; }\n";
-        kAlphaMaskInit = 1;
-        vita_glsl_compile_frag(kAlphaMaskFs, NULL, NULL, 0,
-                               &kAlphaMaskCompiled);
-      }
-      if (kAlphaMaskCompiled.valid) {
+      pthread_once(&g_alpha_mask_once, init_alpha_mask_shader);
+      if (g_alpha_mask_compiled.valid) {
         float eff[4];
         const float *cb = (prog->uni_color_blend >= 0)
                               ? prog->uniforms[prog->uni_color_blend].fval
@@ -3496,8 +3506,8 @@ static void emit_draw_internal(GLenum mode, GLint first, GLsizei count,
         if (!found_sh && ctx->scene_usse_cache_cnt < 64U) {
           uint32_t tmp_usse[VITA_GLSL_MAX_USSEDW];
           uint32_t dw =
-              vita_glsl_emit_variant(&kAlphaMaskCompiled, blend_en, blend_mode,
-                                     tmp_usse, VITA_GLSL_MAX_USSEDW);
+              vita_glsl_emit_variant(&g_alpha_mask_compiled, blend_en,
+                                     blend_mode, tmp_usse, VITA_GLSL_MAX_USSEDW);
           if (dw >= 4U && ctx->scene_usse_dwords + dw <= 3072U) {
             inst_off = ctx->scene_usse_dwords / 2U;
             memcpy(ctx->scene_usse + ctx->scene_usse_dwords, tmp_usse,
@@ -3572,18 +3582,8 @@ static void emit_draw_internal(GLenum mode, GLint first, GLsizei count,
                ctx->blend_src == GL_ONE &&
                ctx->blend_dst == GL_ONE_MINUS_SRC_ALPHA &&
                !(cmd->flags & VITA_3D_CMD_TEXTURE_EN) && prog->attr_col < 0) {
-      static struct vita_glsl_compiled kSolidPremultCompiled;
-      static int kSolidPremultInit = 0;
-
-      if (!kSolidPremultInit) {
-        static const char kSolidPremultFs[] =
-            "uniform vec4 c;\n"
-            "void main() { gl_FragColor = c; }\n";
-        kSolidPremultInit = 1;
-        vita_glsl_compile_frag(kSolidPremultFs, NULL, NULL, 0,
-                               &kSolidPremultCompiled);
-      }
-      if (kSolidPremultCompiled.valid) {
+      pthread_once(&g_solid_premult_once, init_solid_premult_shader);
+      if (g_solid_premult_compiled.valid) {
         uint32_t inst_off = 0U;
         int found_sh = 0;
         uint32_t si;
@@ -3598,7 +3598,7 @@ static void emit_draw_internal(GLenum mode, GLint first, GLsizei count,
         if (!found_sh && ctx->scene_usse_cache_cnt < 64U) {
           uint32_t tmp_usse[VITA_GLSL_MAX_USSEDW];
           uint32_t dw =
-              vita_glsl_emit_variant(&kSolidPremultCompiled, 1, 6U, tmp_usse,
+              vita_glsl_emit_variant(&g_solid_premult_compiled, 1, 6U, tmp_usse,
                                      VITA_GLSL_MAX_USSEDW);
           if (dw >= 4U && ctx->scene_usse_dwords + dw <= 3072U) {
             inst_off = ctx->scene_usse_dwords / 2U;
@@ -4515,6 +4515,37 @@ static void upload_tex_region(struct vita_gl_context *ctx,
         memcpy(dst, src + (size_t)y * spitch, (size_t)w * 2U);
       }
     }
+  } else if (type == GL_UNSIGNED_SHORT_5_6_5) {
+    size_t spitch = src_row_pitch(ctx, w, 2U);
+    int is_argb = (t->hw_fmt == VITA_PTLA_FMT_ARGB8888);
+
+    for (y = 0; y < h; y++) {
+      const uint16_t *srow = (const uint16_t *)(src + (size_t)y * spitch);
+      uint8_t *drow =
+          (uint8_t *)t->bo.map + (size_t)(yoff + y) * t->stride + xoff * 4U;
+
+      for (x = 0; x < w; x++) {
+        uint16_t p = srow[x];
+        uint8_t r = (uint8_t)((p >> 11) & 0x1FU);
+        uint8_t g = (uint8_t)((p >> 5) & 0x3FU);
+        uint8_t b = (uint8_t)(p & 0x1FU);
+
+        r = (uint8_t)((r << 3) | (r >> 2));
+        g = (uint8_t)((g << 2) | (g >> 4));
+        b = (uint8_t)((b << 3) | (b >> 2));
+        if (is_argb) {
+          drow[x * 4U + 0U] = b;
+          drow[x * 4U + 1U] = g;
+          drow[x * 4U + 2U] = r;
+          drow[x * 4U + 3U] = 255U;
+        } else {
+          drow[x * 4U + 0U] = r;
+          drow[x * 4U + 1U] = g;
+          drow[x * 4U + 2U] = b;
+          drow[x * 4U + 3U] = 255U;
+        }
+      }
+    }
   } else if ((format == GL_RGBA || format == GL_BGRA_EXT) &&
              (type == GL_UNSIGNED_BYTE ||
               type == GL_UNSIGNED_INT_8_8_8_8_REV)) {
@@ -4758,10 +4789,9 @@ VITA_GL_EXPORT void glTexImage2D(GLenum target, GLint level,
   if (tex_is_queued_in_scene(g_ctx, t->bo.handle))
     vita_gl_flush_preserving_state(g_ctx, 1);
 
-  if (type == GL_UNSIGNED_SHORT_5_6_5) {
-    hw_fmt = VITA_PTLA_FMT_RGB565;
-    bpp = 2U;
-  } else if (format == GL_BGRA_EXT) {
+  /* Expand RGB565 textures to 32-bit ABGR8888 to avoid SGX543 16-bit
+   * DOUTT0_STRIDE half-stride corruption and enable NPOT repeat handling. */
+  if (format == GL_BGRA_EXT) {
     hw_fmt = VITA_PTLA_FMT_ARGB8888;
     bpp = 4U;
   } else {

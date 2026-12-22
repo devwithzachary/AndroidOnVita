@@ -9,7 +9,14 @@ PRODUCT_SHIPPING_API_LEVEL := 27
 # Android 8.1 Go low-RAM tuning, SGX543 GLES, and Wi-Fi ADB
 PRODUCT_PROPERTY_OVERRIDES += \
     ro.config.low_ram=true \
-    ro.lmk.medium=700 \
+    ro.lmk.low=1001 \
+    ro.lmk.medium=800 \
+    ro.lmk.critical=0 \
+    ro.lmk.critical_upgrade=true \
+    ro.lmk.upgrade_pressure=40 \
+    ro.lmk.downgrade_pressure=60 \
+    ro.lmk.kill_heaviest_task=true \
+    persist.vita.cpu_boost=0 \
     ro.vendor.qti.sys.fw.bg_apps_limit=4 \
     dalvik.vm.madvise-random=true \
     dalvik.vm.heapstartsize=4m \
@@ -29,10 +36,14 @@ PRODUCT_PROPERTY_OVERRIDES += \
     persist.sys.usb.config=adb \
     persist.sys.strictmode.disable=true \
     debug.atrace.tags.enableflags=0 \
+    dalvik.vm.dex2oat-threads=2 \
+    dalvik.vm.boot-dex2oat-threads=2 \
+    dalvik.vm.dex2oat-Xms=16m \
+    dalvik.vm.dex2oat-Xmx=64m \
     pm.dexopt.first-boot=quicken \
-    pm.dexopt.install=speed \
-    pm.dexopt.bg-dexopt=speed \
-    pm.dexopt.shared=speed
+    pm.dexopt.install=quicken \
+    pm.dexopt.bg-dexopt=speed-profile \
+    pm.dexopt.shared=speed-profile
 
 # Pre-compile user-facing system apps to native ARMv7 AOT code (avoid JIT/quicken lag at 444 MHz)
 PRODUCT_DEXPREOPT_SPEED_APPS += \
@@ -86,7 +97,23 @@ PRODUCT_PACKAGES += \
     lights.vita \
     android.hardware.drm@1.0-impl \
     android.hardware.drm@1.0-service \
-    FDroid
+    FDroid \
+    AuroraStore \
+    vndk_package \
+    libstagefright_soft_aacdec.vendor \
+    libstagefright_soft_aacenc.vendor \
+    libstagefright_soft_amrdec.vendor \
+    libstagefright_soft_avcdec.vendor \
+    libstagefright_soft_flacdec.vendor \
+    libstagefright_soft_g711dec.vendor \
+    libstagefright_soft_hevcdec.vendor \
+    libstagefright_soft_mp3dec.vendor \
+    libstagefright_soft_mpeg2dec.vendor \
+    libstagefright_soft_mpeg4dec.vendor \
+    libstagefright_soft_opusdec.vendor \
+    libstagefright_soft_rawdec.vendor \
+    libstagefright_soft_vorbisdec.vendor \
+    libstagefright_soft_vpxdec.vendor
 
 # Native TinyALSA Audio HAL (WM1803E + Kermit I2S / HDMI)
 PRODUCT_PACKAGES += \
@@ -106,7 +133,9 @@ PRODUCT_COPY_FILES += \
     frameworks/av/media/libstagefright/data/media_codecs_google_audio.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs_google_audio.xml \
     frameworks/av/media/libstagefright/data/media_codecs_google_video_le.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs_google_video_le.xml \
     $(LOCAL_PATH)/seccomp/mediaextractor.policy:$(TARGET_COPY_OUT_VENDOR)/etc/seccomp_policy/mediaextractor.policy \
-    $(LOCAL_PATH)/seccomp/mediacodec.policy:$(TARGET_COPY_OUT_VENDOR)/etc/seccomp_policy/mediacodec.policy
+    $(LOCAL_PATH)/seccomp/mediacodec.policy:$(TARGET_COPY_OUT_VENDOR)/etc/seccomp_policy/mediacodec.policy \
+    $(LOCAL_PATH)/cacerts/6187b673.0:system/etc/security/cacerts/6187b673.0 \
+    $(LOCAL_PATH)/cacerts/8794b4e3.0:system/etc/security/cacerts/8794b4e3.0
 
 # Wireless
 PRODUCT_PACKAGES += \

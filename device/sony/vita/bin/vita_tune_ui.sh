@@ -39,6 +39,22 @@ if [ ! -f /data/vendor/vita_tuned_v3 ]; then
     touch /data/vendor/vita_tuned_v3
 fi
 
+if [ ! -f /data/vendor/vita_tuned_v4 ]; then
+    for pkg in \
+        com.android.cellbroadcastreceiver \
+        com.android.calllogbackup \
+        com.android.managedprovisioning \
+        com.android.wallpaperbackup \
+        com.android.sharedstoragebackup \
+        com.android.statementservice \
+        com.android.cts.priv.ctsshim \
+        com.android.cts.ctsshim
+    do
+        pm disable-user --user 0 "$pkg" >/dev/null 2>&1 || true
+    done
+    touch /data/vendor/vita_tuned_v4
+fi
+
 if [ -f /vita_storage/android/microg-addon.tar.gz ] && [ ! -f /data/vendor/vita_microg_installed ]; then
     mkdir -p /data/local/tmp/microg
     if tar -xzf /vita_storage/android/microg-addon.tar.gz -C /data/local/tmp/microg; then
