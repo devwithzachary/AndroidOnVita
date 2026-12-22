@@ -367,6 +367,11 @@ struct vita_gl_program {
   int uni_end_color;
   int uni_color_blend;
   int color_blend_mode;
+  int uni_bgcolor;
+  int uni_tex_transform;
+  int uni_tex_dimension;
+  int uni_main_tex_transform;
+  int uni_bitmap_sampler;
   struct vita_glsl_compiled compiled_fs;
   int compiled_sa_uni[4];
 };
@@ -1598,6 +1603,11 @@ static void classify_program_semantics(struct vita_gl_program *prog,
   prog->uni_end_color = -1;
   prog->uni_color_blend = -1;
   prog->color_blend_mode = 0;
+  prog->uni_bgcolor = -1;
+  prog->uni_tex_transform = -1;
+  prog->uni_tex_dimension = -1;
+  prog->uni_main_tex_transform = -1;
+  prog->uni_bitmap_sampler = -1;
 
   for (i = 0; i < prog->num_attribs; i++) {
     const char *n = prog->attribs[i].name;
@@ -1645,14 +1655,23 @@ static void classify_program_semantics(struct vita_gl_program *prog,
     if (t == GL_SAMPLER_2D) {
       int s, cnt = prog->uniforms[i].size;
 
+      if (strcmp(n, "bitmapSampler") == 0)
+        prog->uni_bitmap_sampler = i;
       for (s = 0; s < cnt && prog->num_samplers < 4; s++)
         prog->uni_samplers[prog->num_samplers++] = i;
       continue;
     }
     if (t == GL_FLOAT_MAT4) {
-      if (str_contains_ci(n, "texture") || str_contains_ci(n, "colormatrix") ||
-          str_contains_ci(n, "roundrect") ||
-          str_contains_ci(n, "screenspace")) {
+      if (strcmp(n, "textureTransform") == 0) {
+        prog->uni_tex_transform = i;
+      } else if (strcmp(n, "mainTextureTransform") == 0 ||
+                 strcmp(n, "uTextureMatrix") == 0 ||
+                 strcmp(n, "uTexMatrix") == 0) {
+        prog->uni_main_tex_transform = i;
+      } else if (str_contains_ci(n, "texture") ||
+                 str_contains_ci(n, "colormatrix") ||
+                 str_contains_ci(n, "roundrect") ||
+                 str_contains_ci(n, "screenspace")) {
         /* Auxiliary non-geometry matrices must not override projection/MVP. */
       } else if (str_contains_ci(n, "mvp") ||
                  str_contains_ci(n, "modelviewproj") ||
@@ -1661,7 +1680,8 @@ static void classify_program_semantics(struct vita_gl_program *prog,
                   !str_contains_ci(vs_src, "modelview"))) {
         if (prog->uni_mvp < 0)
           prog->uni_mvp = i;
-      } else if (str_contains_ci(n, "proj")) {
+      } else if (str_contains_ci(n, "proj") ||
+                 (str_contains_ci(n, "camera") && prog->uni_proj < 0)) {
         prog->uni_proj = i;
       } else if (str_contains_ci(n, "model") || str_contains_ci(n, "view") ||
                  strcmp(n, "transform") == 0) {
@@ -1674,26 +1694,33 @@ static void classify_program_semantics(struct vita_gl_program *prog,
         prog->uni_nrm_mat = i;
     }
     if (t == GL_FLOAT_VEC3 || t == GL_FLOAT_VEC4) {
-      if (str_contains_ci(n, "light"))
+      if (str_contains_ci(n, "light")) {
         prog->uni_light_pos = i;
-      else if (strcmp(n, "color") == 0 ||
-               (prog->uni_color < 0 && !str_contains_ci(n, "colorblend") &&
-                !str_contains_ci(n, "colormatrix") &&
-                !str_contains_ci(n, "startcolor") &&
-                !str_contains_ci(n, "endcolor") &&
-                (str_contains_ci(n, "color") ||
-                 str_contains_ci(n, "material") || str_contains_ci(n, "tint") ||
-                 str_contains_ci(n, "modulate")))) {
+      } else if (str_contains_ci(n, "bgcolor")) {
+        prog->uni_bgcolor = i;
+      } else if (strcmp(n, "color") == 0 ||
+                 (prog->uni_color < 0 && !str_contains_ci(n, "colorblend") &&
+                  !str_contains_ci(n, "colormatrix") &&
+                  !str_contains_ci(n, "startcolor") &&
+                  !str_contains_ci(n, "endcolor") &&
+                  strcmp(n, "uColorA") != 0 &&
+                  (str_contains_ci(n, "color") ||
+                   str_contains_ci(n, "material") ||
+                   str_contains_ci(n, "tint") ||
+                   str_contains_ci(n, "modulate")))) {
         prog->uni_color = i;
       } else if (t == GL_FLOAT_VEC4 && strcmp(n, "colorBlend") == 0) {
         prog->uni_color_blend = i;
       }
     } else if (t == GL_FLOAT && str_contains_ci(n, "alpha")) {
       prog->uni_alpha = i;
-    } else if (t == GL_FLOAT_VEC2 &&
-               (str_contains_ci(n, "screen") ||
-                str_contains_ci(n, "viewport") || str_contains_ci(n, "res"))) {
-      prog->uni_screen_size = i;
+    } else if (t == GL_FLOAT_VEC2) {
+      if (strcmp(n, "textureDimension") == 0) {
+        prog->uni_tex_dimension = i;
+      } else if (str_contains_ci(n, "screen") ||
+                 str_contains_ci(n, "viewport") || str_contains_ci(n, "res")) {
+        prog->uni_screen_size = i;
+      }
     }
   }
 
@@ -1711,9 +1738,10 @@ static void classify_program_semantics(struct vita_gl_program *prog,
     prog->yuv_mode = VITA_YUV_NV12;
   }
 
-  if (fs_src && (strstr(fs_src, ".a)") || strstr(fs_src, ".a;") ||
-                 strstr(fs_src, ").a *") || strstr(fs_src, ").r *") ||
-                 strstr(fs_src, ".a,"))) {
+  if (prog->uni_bitmap_sampler < 0 && fs_src &&
+      (strstr(fs_src, ".a)") || strstr(fs_src, ".a;") ||
+       strstr(fs_src, ").a *") || strstr(fs_src, ").r *") ||
+       strstr(fs_src, ".a,"))) {
     prog->fs_alpha_mask = 1;
   }
   if (prog->uni_color_blend >= 0 && fs_src) {
@@ -2267,8 +2295,17 @@ static void emit_draw_internal(GLenum mode, GLint first, GLsizei count,
               mvp_clip_rm[14] != 0.0f || mvp_clip_rm[15] != 1.0f);
   is_line_mode =
       (mode == GL_LINES || mode == GL_LINE_STRIP || mode == GL_LINE_LOOP);
-  use_mtex_uv1 = (!is_line_mode && prog->num_samplers >= 2 &&
-                  prog->attr_uv1 >= 0 && prog->yuv_mode == VITA_YUV_NONE);
+  int use_bgcolor = (prog->uni_bgcolor >= 0 &&
+                     prog->uniforms[prog->uni_bgcolor].fval[3] > 0.0f);
+  int do_bitmap_uv = (!use_bgcolor && prog->uni_tex_transform >= 0 &&
+                      prog->uni_tex_dimension >= 0 &&
+                      (prog->uni_bitmap_sampler >= 0 || prog->attr_uv < 0));
+  int do_main_tex_xform = (!use_bgcolor && !do_bitmap_uv &&
+                           prog->uni_main_tex_transform >= 0 &&
+                           prog->attr_uv >= 0);
+  use_mtex_uv1 = (!is_line_mode && !use_bgcolor && !do_bitmap_uv &&
+                  prog->num_samplers >= 2 && prog->attr_uv1 >= 0 &&
+                  prog->yuv_mode == VITA_YUV_NONE);
   vtx_stride_bytes = use_mtex_uv1
                          ? (uint32_t)sizeof(struct drm_vita_3d_vertex_mtex)
                          : (uint32_t)sizeof(struct drm_vita_3d_vertex);
@@ -2373,7 +2410,14 @@ static void emit_draw_internal(GLenum mode, GLint first, GLsizei count,
       ldir[2] = lp[2] / len;
     }
   }
-  if (prog->uni_color >= 0) {
+  if (use_bgcolor) {
+    const float *bg = prog->uniforms[prog->uni_bgcolor].fval;
+
+    mat_col[0] = bg[0];
+    mat_col[1] = bg[1];
+    mat_col[2] = bg[2];
+    mat_col[3] = bg[3];
+  } else if (prog->uni_color >= 0) {
     const float *uc = prog->uniforms[prog->uni_color].fval;
 
     mat_col[0] = uc[0];
@@ -2382,7 +2426,7 @@ static void emit_draw_internal(GLenum mode, GLint first, GLsizei count,
     if (prog->uniforms[prog->uni_color].type == GL_FLOAT_VEC4)
       mat_col[3] = uc[3];
   }
-  if (prog->uni_alpha >= 0)
+  if (!use_bgcolor && prog->uni_alpha >= 0)
     mat_col[3] *= prog->uniforms[prog->uni_alpha].fval[0];
 
   int do_simple_grad = (prog->uni_screen_space >= 0 &&
@@ -2506,8 +2550,8 @@ static void emit_draw_internal(GLenum mode, GLint first, GLsizei count,
     const uint8_t *uv_base = NULL;
     size_t uv_stride = 0U;
 
-    if (!is_persp && !use_mtex_uv1 && !do_simple_grad && !do_tex_grad &&
-        !do_lighting &&
+    if (!is_persp && !use_mtex_uv1 && !use_bgcolor && !do_bitmap_uv &&
+        !do_main_tex_xform && !do_simple_grad && !do_tex_grad && !do_lighting &&
         !(prog->uni_screen_size >= 0 && prog->uni_mvp < 0 &&
           prog->uni_proj < 0 && prog->uni_mv < 0) &&
         prog->attr_pos >= 0 && prog->attr_pos < VITA_GL_MAX_ATTRIBS &&
@@ -2592,6 +2636,25 @@ static void emit_draw_internal(GLenum mode, GLint first, GLsizei count,
         fetch_attrib_vec4(ctx, prog->attr_uv, src_v, uv);
       if (use_mtex_uv1)
         fetch_attrib_vec4(ctx, prog->attr_uv1, src_v, uv1);
+
+      if (use_bgcolor) {
+        col[0] = col[1] = col[2] = col[3] = 1.0f;
+      }
+      if (do_bitmap_uv) {
+        const float *tm = prog->uniforms[prog->uni_tex_transform].fval;
+        const float *td = prog->uniforms[prog->uni_tex_dimension].fval;
+        float tx = tm[0] * pos[0] + tm[1] * pos[1] + tm[2] * pos[2] + tm[3];
+        float ty = tm[4] * pos[0] + tm[5] * pos[1] + tm[6] * pos[2] + tm[7];
+
+        uv[0] = tx * td[0];
+        uv[1] = ty * td[1];
+      } else if (do_main_tex_xform) {
+        const float *mt = prog->uniforms[prog->uni_main_tex_transform].fval;
+        float u0 = uv[0], v0 = uv[1];
+
+        uv[0] = mt[0] * u0 + mt[1] * v0 + mt[3];
+        uv[1] = mt[4] * u0 + mt[5] * v0 + mt[7];
+      }
 
       if (do_simple_grad) {
         const float *sm = prog->uniforms[prog->uni_screen_space].fval;
@@ -3211,8 +3274,11 @@ static void emit_draw_internal(GLenum mode, GLint first, GLsizei count,
       cmd->tex_height = yh;
       cmd->tex_fmt = VITA_TEX_FMT_ABGR8888;
     }
-  } else if (prog->num_samplers >= 1) {
-    int unit = prog->uniforms[prog->uni_samplers[0]].ival[0];
+  } else if (!use_bgcolor && prog->num_samplers >= 1) {
+    int sampler_idx = (do_bitmap_uv && prog->uni_bitmap_sampler >= 0)
+                          ? prog->uni_bitmap_sampler
+                          : prog->uni_samplers[0];
+    int unit = prog->uniforms[sampler_idx].ival[0];
     GLuint tid =
         (unit >= 0 && unit < VITA_GL_MAX_TEX_UNITS) ? ctx->bound_tex[unit] : 0U;
 
@@ -3238,7 +3304,7 @@ static void emit_draw_internal(GLenum mode, GLint first, GLsizei count,
       cmd->tex_height = t->height;
       cmd->tex_fmt = t->hw_fmt;
 
-      if (prog->num_samplers >= 2) {
+      if (!do_bitmap_uv && prog->num_samplers >= 2) {
         int unit1 = prog->uniforms[prog->uni_samplers[1]].ival[0];
         GLuint tid1 = (unit1 >= 0 && unit1 < VITA_GL_MAX_TEX_UNITS)
                           ? ctx->bound_tex[unit1]
