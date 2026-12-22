@@ -10,6 +10,7 @@
 #include <psp2/kernel/processmgr.h>
 #include <psp2/ctrl.h>
 #include <psp2/touch.h>
+#include <psp2/io/devctl.h>
 #include <psp2/io/fcntl.h>
 #include <psp2/io/stat.h>
 #include <psp2/sysmodule.h>
@@ -145,13 +146,13 @@ static size_t file_write_cb(void *contents, size_t size, size_t nmemb, void *use
 
     if (ctx->fd >= 0) {
         int written = sceIoWrite(ctx->fd, contents, bytes);
-        if (written > 0) {
-            ctx->current_bytes += written;
-            return (size_t)written;
+        if (written < 0 || (size_t)written != bytes) {
+            return 0;
         }
-        return 0;
+        ctx->current_bytes += written;
+        return (size_t)written;
     }
-    return bytes;
+    return 0;
 }
 
 /* Transfer progress and cancellation check callback */
@@ -504,7 +505,15 @@ void check_for_updates(void) {
         gui_wait_button_press(SCE_CTRL_CROSS | SCE_CTRL_CIRCLE | SCE_CTRL_START);
     } else {
         sceIoRemove(UPDATE_TEMP_VPK);
-        char err_msg[128];
+        if (res == CURLE_WRITE_ERROR) {
+        sceIoRemove(tmp_path);
+        gui_draw_progress_modal("STORAGE FULL / WRITE ERROR", label, 0.0f, "Free up space on SD2Vita and retry.", "TAP SCREEN OR PRESS CROSS TO RETURN");
+        sceKernelDelayThread(400 * 1000);
+        gui_wait_button_press(SCE_CTRL_CROSS | SCE_CTRL_CIRCLE | SCE_CTRL_START);
+        return -1;
+    }
+
+    char err_msg[128];
         snprintf(err_msg, sizeof(err_msg), "Download failed: %s (HTTP %ld)", curl_easy_strerror(res), http_code);
         gui_draw_progress_modal("DOWNLOAD FAILED", err_msg, 0.0f, "Please check connection and try again.", "TAP SCREEN OR PRESS CROSS TO RETURN");
         sceKernelDelayThread(500 * 1000);
@@ -589,6 +598,14 @@ static int download_single_image(const char *url, const char *dst_path, const ch
         return 0;
     }
 
+    if (res == CURLE_WRITE_ERROR) {
+        sceIoRemove(tmp_path);
+        gui_draw_progress_modal("STORAGE FULL / WRITE ERROR", label, 0.0f, "Free up space on SD2Vita and retry.", "TAP SCREEN OR PRESS CROSS TO RETURN");
+        sceKernelDelayThread(400 * 1000);
+        gui_wait_button_press(SCE_CTRL_CROSS | SCE_CTRL_CIRCLE | SCE_CTRL_START);
+        return -1;
+    }
+
     char err_msg[128];
     snprintf(err_msg, sizeof(err_msg), "Download failed: %s (HTTP %ld)", curl_easy_strerror(res), http_code);
     gui_draw_progress_modal("DOWNLOAD FAILED", label, 0.0f, err_msg, "TAP SCREEN OR PRESS CROSS TO RETURN");
@@ -600,7 +617,49 @@ static int download_single_image(const char *url, const char *dst_path, const ch
 int download_android_images(const char *mount) {
     static const char *const kImages[2] = {"vendor.img", "system.img"};
     char dir_path[128];
+    char check_path[160];
+    SceIoStat check_st;
     snprintf(dir_path, sizeof(dir_path), "%sandroid", mount);
+
+    /* Compute remaining space required before initializing network or writing */
+    uint64_t req_bytes = 256ULL * 1024ULL * 1024ULL;
+    snprintf(check_path, sizeof(check_path), "%sandroid/system.img", mount);
+    memset(&check_st, 0, sizeof(check_st));
+    if (sceIoGetstat(check_path, &check_st) < 0 || check_st.st_size < (100LL * 1024LL * 1024LL)) {
+        req_bytes += 550ULL * 1024ULL * 1024ULL;
+    }
+    snprintf(check_path, sizeof(check_path), "%sandroid/vendor.img", mount);
+    memset(&check_st, 0, sizeof(check_st));
+    if (sceIoGetstat(check_path, &check_st) < 0 || check_st.st_size < (1LL * 1024LL * 1024LL)) {
+        req_bytes += 16ULL * 1024ULL * 1024ULL;
+    }
+    snprintf(check_path, sizeof(check_path), "%sandroid/userdata.img", mount);
+    memset(&check_st, 0, sizeof(check_st));
+    if (sceIoGetstat(check_path, &check_st) < 0 || check_st.st_size < (256LL * 1024LL * 1024LL)) {
+        req_bytes += 2048ULL * 1024ULL * 1024ULL;
+    }
+    snprintf(check_path, sizeof(check_path), "%sandroid/cache.img", mount);
+    memset(&check_st, 0, sizeof(check_st));
+    if (sceIoGetstat(check_path, &check_st) < 0 || check_st.st_size < (16LL * 1024LL * 1024LL)) {
+        req_bytes += 64ULL * 1024ULL * 1024ULL;
+    }
+
+    SceIoDevInfo dev_info;
+    memset(&dev_info, 0, sizeof(dev_info));
+    if (sceIoDevctl(mount, 0x3001, NULL, 0, &dev_info, sizeof(dev_info)) >= 0 &&
+        dev_info.max_size > 0 && (uint64_t)dev_info.free_size < req_bytes) {
+        char msg[160];
+        unsigned int req_mb = (unsigned int)(req_bytes / (1024ULL * 1024ULL));
+        unsigned int free_mb = (unsigned int)((uint64_t)dev_info.free_size / (1024ULL * 1024ULL));
+        snprintf(msg, sizeof(msg), "Need %u.%u GB free, only %u.%u GB available on %s.",
+                 req_mb / 1024U, ((req_mb % 1024U) * 10U) / 1024U,
+                 free_mb / 1024U, ((free_mb % 1024U) * 10U) / 1024U, mount);
+        gui_draw_progress_modal("INSUFFICIENT FREE SPACE", msg, 0.0f, "Free up space on SD2Vita before downloading Android OS.", "TAP SCREEN OR PRESS CROSS TO RETURN");
+        sceKernelDelayThread(400 * 1000);
+        gui_wait_button_press(SCE_CTRL_CROSS | SCE_CTRL_CIRCLE | SCE_CTRL_START);
+        return -1;
+    }
+
     sceIoMkdir(dir_path, 0777);
 
     gui_draw_progress_modal("DOWNLOADING ANDROID OS", "Initializing network...", 0.05f, "Connecting to Wi-Fi network stack...", NULL);

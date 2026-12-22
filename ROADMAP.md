@@ -54,6 +54,7 @@ flowchart LR
 - **`OMX` media codec registration**: Declare `android.hardware.media.omx@1.0` (`IOmx` / `IOmxStore`) in `device/sony/vita/manifest.xml` so `OMX.google.*` decoders work for OGG ringtones, UI click sounds, and local media playback.
 - **Memory & frame-time tuning**: Tune `lmkd` / `vmpressure` thresholds and keep profiling `dumpsys gfxinfo` across Launcher, SystemUI, Settings, and F-Droid to minimize jank and background reloads on 512 MB RAM.
 - **Configurable `userdata.img` sizing & checksum verification**: Replace the fixed `2 GB` creation default with a `2 GB` / `4 GB` / `8 GB` picker in `AndroidOnVita.vpk` (respecting FAT32 `< 4 GB` limits) and verify downloaded `.sha256` checksums automatically.
+- **Storage validation & Sony Memory Card gating (`v0.2.0-ALPHA1`)**: Enforce `3.0 GB+` free space before install, OS download, and boot (including Stage-1 `initramfs` `df` checks and clean failure handling), block official Sony Memory Cards (`xmc0:` and detected non-SD2Vita `ux0:`/`uma0:`) and internal flash (`ur0:`/`imc0:`) until Linux MSIF lands in `LinuxOnVita v2.3.0`, and route the Setup Wizard Finish step directly to **Download OS** when `system.img`/`vendor.img` are missing.
 
 ### `v0.3.0` - Multi-Model Validation (Vita 2000 & PSTV) & Bluetooth
 - **PS Vita 2000 (Slim LCD)**: Verify runtime I2C1 `0x64` PWM brightness slider behavior on physical hardware and confirm PS Vita 1000 (OLED) and PSTV hide/ignore PWM brightness controls.

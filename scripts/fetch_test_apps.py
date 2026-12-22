@@ -113,12 +113,12 @@ APPS = [
     },
     {
         "id": "multitouch",
-        "name": "Multitouch Test",
-        "category": "input_touch",
-        "notes": "Multi-touch points, touch latency, screen digitizer validation",
+        "name": "Key Mapper (Input Tester)",
+        "category": "input_buttons",
+        "notes": "Physical button/keycode testing (D-Pad, face, L/R, PS, Volume +/-) and input diagnostics",
         "sources": [
-            {"type": "fdroid", "package": "com.leocardz.multitouch.test"},
-            {"type": "fdroid", "package": "com.the511plus.MultiTouchTester"},
+            {"type": "fdroid", "package": "io.github.sds100.keymapper"},
+            {"type": "github", "repo": "keymapperorg/KeyMapper", "pattern": r".*\.apk$"},
         ],
     },
 ]

@@ -108,7 +108,7 @@ done < <(python3 -c '
 import json, sys
 data = json.load(open(sys.argv[1], encoding="utf-8"))
 for app in data.get("apps", []):
-    print(f"{app[\"name\"]}\t{app[\"package\"]}\t{app[\"apk_file\"]}")
+    print("\t".join((app["name"], app["package"], app["apk_file"])))
 ' "${MANIFEST}")
 
 echo ""
