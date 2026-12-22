@@ -52,16 +52,19 @@ typedef struct {
   const char *name;
   const char *label;
   int is_mounted;
+  int is_supported;
+  int is_sony_mc;
+  char block_reason[96];
   uint64_t total_bytes;
   uint64_t free_bytes;
 } MountEntry;
 
 static MountEntry g_mounts[] = {
-    {"ux0:", "SD2Vita / Main Storage", 0, 0, 0},
-    {"ur0:", "Internal eMMC Storage", 0, 0, 0},
-    {"uma0:", "USB / Secondary Storage", 0, 0, 0},
-    {"imc0:", "Internal System Memory", 0, 0, 0},
-    {"xmc0:", "Sony Memory Card", 0, 0, 0},
+    {"ux0:", "SD2Vita / Main Storage", 0, 0, 0, "", 0, 0},
+    {"ur0:", "Internal eMMC Storage", 0, 0, 0, "", 0, 0},
+    {"uma0:", "USB / Secondary Storage", 0, 0, 0, "", 0, 0},
+    {"imc0:", "Internal System Memory", 0, 0, 0, "", 0, 0},
+    {"xmc0:", "Sony Memory Card", 0, 0, 1, "", 0, 0},
 };
 #define NUM_MOUNTS (sizeof(g_mounts) / sizeof(g_mounts[0]))
 static int g_selected_mount_idx = 0;
@@ -94,9 +97,41 @@ typedef struct {
   int wifi_present;
   int system_img_present;
   int vendor_img_present;
+  int userdata_img_present;
+  int cache_img_present;
   int version_mismatch;
   char installed_version[32];
 } MountFileStatus;
+
+/* Configurable userdata.img presets (MB) */
+static const unsigned int kUserdataSizesMb[] = {2048U, 3072U, 4096U, 6144U, 8192U};
+static const char *const kUserdataLabels[] = {"2G", "3G", "4G", "6G", "8G"};
+#define NUM_USERDATA_SIZES 5
+static int g_userdata_size_idx = 1; /* Default 3 GB */
+
+static void sync_userdata_size_from_mount(const char *mount) {
+  unsigned int cfg_mb = get_configured_userdata_mb(mount);
+  int best_idx = 1;
+  unsigned int best_diff = 0xFFFFFFFFU;
+
+  for (int i = 0; i < NUM_USERDATA_SIZES; i++) {
+    unsigned int d = (kUserdataSizesMb[i] >= cfg_mb)
+                         ? (kUserdataSizesMb[i] - cfg_mb)
+                         : (cfg_mb - kUserdataSizesMb[i]);
+    if (d < best_diff) {
+      best_diff = d;
+      best_idx = i;
+    }
+  }
+  g_userdata_size_idx = best_idx;
+}
+
+static void set_userdata_size_idx(const char *mount, int idx) {
+  if (idx < 0) idx = NUM_USERDATA_SIZES - 1;
+  if (idx >= NUM_USERDATA_SIZES) idx = 0;
+  g_userdata_size_idx = idx;
+  save_configured_userdata_mb(mount, kUserdataSizesMb[g_userdata_size_idx]);
+}
 
 /* Persistent Boot Debug Logging */
 static SceUID g_debug_log_fd = -1;
@@ -216,11 +251,85 @@ static int mount_partition(const char *mount_name) {
   return _vshIoMount(id, NULL, 2, buf);
 }
 
+static int str_contains_ci(const char *haystack, const char *needle) {
+  if (!haystack || !needle || !needle[0]) return 0;
+  size_t nlen = strlen(needle);
+  for (const char *p = haystack; *p; p++) {
+    size_t i = 0;
+    while (i < nlen && p[i]) {
+      unsigned char a = (unsigned char)p[i];
+      unsigned char b = (unsigned char)needle[i];
+      if (a >= 'A' && a <= 'Z') a = (unsigned char)(a + ('a' - 'A'));
+      if (b >= 'A' && b <= 'Z') b = (unsigned char)(b + ('a' - 'A'));
+      if (a != b) break;
+      i++;
+    }
+    if (i == nlen) return 1;
+  }
+  return 0;
+}
+
+static void detect_sd2vita_config(int *has_sd2vita_plugin, int *mcd_on_ux0, int *mcd_on_uma0) {
+  static const char *const cfg_paths[] = {
+      "ur0:tai/config.txt",
+      "ur0:tai/boot_config.txt",
+      "ux0:tai/config.txt",
+  };
+  static char buf[8192];
+
+  *has_sd2vita_plugin = 0;
+  *mcd_on_ux0 = 0;
+  *mcd_on_uma0 = 0;
+
+  for (size_t i = 0; i < sizeof(cfg_paths) / sizeof(cfg_paths[0]); i++) {
+    SceUID fd = sceIoOpen(cfg_paths[i], SCE_O_RDONLY, 0);
+    if (fd >= 0) {
+      memset(buf, 0, sizeof(buf));
+      int rd = sceIoRead(fd, buf, sizeof(buf) - 1);
+      sceIoClose(fd);
+      if (rd > 0) {
+        if (str_contains_ci(buf, "yamt") ||
+            str_contains_ci(buf, "storagemgr") ||
+            str_contains_ci(buf, "gamesd") ||
+            str_contains_ci(buf, "usbmc")) {
+          *has_sd2vita_plugin = 1;
+        }
+      }
+    }
+  }
+
+  SceUID sfd = sceIoOpen("ur0:tai/storage_config.txt", SCE_O_RDONLY, 0);
+  if (sfd >= 0) {
+    memset(buf, 0, sizeof(buf));
+    int rd = sceIoRead(sfd, buf, sizeof(buf) - 1);
+    sceIoClose(sfd);
+    if (rd > 0) {
+      if (str_contains_ci(buf, "MCD=ux0")) *mcd_on_ux0 = 1;
+      if (str_contains_ci(buf, "MCD=uma0")) *mcd_on_uma0 = 1;
+    }
+  }
+}
+
 static void refresh_mounts(void) {
+  int xmc_idx = -1;
+  int has_sd2vita_plugin = 0;
+  int mcd_on_ux0 = 0;
+  int mcd_on_uma0 = 0;
+  int mc_inserted = (vshMemoryCardGetCardInsertState() == 1);
+
+  detect_sd2vita_config(&has_sd2vita_plugin, &mcd_on_ux0, &mcd_on_uma0);
+
   for (size_t i = 0; i < NUM_MOUNTS; i++) {
     g_mounts[i].is_mounted = 0;
+    g_mounts[i].is_supported = 0;
+    g_mounts[i].is_sony_mc = (strcmp(g_mounts[i].name, "xmc0:") == 0);
+    g_mounts[i].block_reason[0] = '\0';
     g_mounts[i].total_bytes = 0;
     g_mounts[i].free_bytes = 0;
+
+    if (strcmp(g_mounts[i].name, "xmc0:") == 0) {
+      xmc_idx = (int)i;
+    }
 
     SceIoDevInfo info;
     memset(&info, 0, sizeof(info));
@@ -235,6 +344,69 @@ static void refresh_mounts(void) {
       snprintf(path, sizeof(path), "%s/", g_mounts[i].name);
       if (dir_exists(path) || dir_exists(g_mounts[i].name)) {
         g_mounts[i].is_mounted = 1;
+      }
+    }
+  }
+
+  for (size_t i = 0; i < NUM_MOUNTS; i++) {
+    const char *m = g_mounts[i].name;
+    if (strcmp(m, "xmc0:") == 0) {
+      g_mounts[i].is_supported = 0;
+      g_mounts[i].is_sony_mc = 1;
+      snprintf(g_mounts[i].block_reason, sizeof(g_mounts[i].block_reason),
+               "Sony Memory Card unsupported (MSIF driver pending)");
+    } else if (strcmp(m, "ur0:") == 0 || strcmp(m, "imc0:") == 0) {
+      g_mounts[i].is_supported = 0;
+      snprintf(g_mounts[i].block_reason, sizeof(g_mounts[i].block_reason),
+               "Internal memory too small (SD2Vita 4 GB+ required)");
+    } else if (!g_mounts[i].is_mounted) {
+      g_mounts[i].is_supported = 0;
+      snprintf(g_mounts[i].block_reason, sizeof(g_mounts[i].block_reason),
+               "Partition not mounted");
+    } else if (strcmp(m, "ux0:") == 0) {
+      if (xmc_idx >= 0 && g_mounts[xmc_idx].is_mounted &&
+          g_mounts[i].total_bytes > 0 &&
+          g_mounts[i].total_bytes == g_mounts[xmc_idx].total_bytes &&
+          g_mounts[i].free_bytes == g_mounts[xmc_idx].free_bytes) {
+        g_mounts[i].is_supported = 0;
+        g_mounts[i].is_sony_mc = 1;
+        snprintf(g_mounts[i].block_reason, sizeof(g_mounts[i].block_reason),
+                 "Sony Memory Card on ux0: (SD2Vita required)");
+      } else if (mcd_on_ux0) {
+        g_mounts[i].is_supported = 0;
+        g_mounts[i].is_sony_mc = 1;
+        snprintf(g_mounts[i].block_reason, sizeof(g_mounts[i].block_reason),
+                 "StorageMgr MCD=ux0 (Sony Memory Card unsupported)");
+      } else if (mc_inserted && !has_sd2vita_plugin) {
+        g_mounts[i].is_supported = 0;
+        g_mounts[i].is_sony_mc = 1;
+        snprintf(g_mounts[i].block_reason, sizeof(g_mounts[i].block_reason),
+                 "Sony Memory Card detected (no SD2Vita plugin)");
+      } else if (g_mounts[i].total_bytes > 0 &&
+                 g_mounts[i].total_bytes <= 1800ULL * 1024ULL * 1024ULL) {
+        g_mounts[i].is_supported = 0;
+        snprintf(g_mounts[i].block_reason, sizeof(g_mounts[i].block_reason),
+                 "Internal 1 GB memory on ux0: (SD2Vita required)");
+      } else {
+        g_mounts[i].is_supported = 1;
+      }
+    } else if (strcmp(m, "uma0:") == 0) {
+      if (mcd_on_uma0 ||
+          (xmc_idx >= 0 && g_mounts[xmc_idx].is_mounted &&
+           g_mounts[i].total_bytes > 0 &&
+           g_mounts[i].total_bytes == g_mounts[xmc_idx].total_bytes &&
+           g_mounts[i].free_bytes == g_mounts[xmc_idx].free_bytes)) {
+        g_mounts[i].is_supported = 0;
+        g_mounts[i].is_sony_mc = 1;
+        snprintf(g_mounts[i].block_reason, sizeof(g_mounts[i].block_reason),
+                 "Sony Memory Card on uma0: (unsupported)");
+      } else if (g_mounts[i].total_bytes > 0 &&
+                 g_mounts[i].total_bytes <= 1800ULL * 1024ULL * 1024ULL) {
+        g_mounts[i].is_supported = 0;
+        snprintf(g_mounts[i].block_reason, sizeof(g_mounts[i].block_reason),
+                 "Internal memory on uma0: (too small, 4 GB+ required)");
+      } else {
+        g_mounts[i].is_supported = 1;
       }
     }
   }
@@ -293,7 +465,7 @@ static void load_mount_preference(void) {
           buf[--rd] = '\0';
         }
         for (size_t i = 0; i < NUM_MOUNTS; i++) {
-          if (strcmp(buf, g_mounts[i].name) == 0) {
+          if (strcmp(buf, g_mounts[i].name) == 0 && g_mounts[i].is_supported) {
             g_selected_mount_idx = i;
             return;
           }
@@ -302,11 +474,19 @@ static void load_mount_preference(void) {
     }
   }
 
-  /* Default preference: ux0: if present, else ur0: */
+  /* Default preference: first supported mounted drive with zImage, else first supported */
   for (size_t i = 0; i < NUM_MOUNTS; i++) {
+    if (!g_mounts[i].is_supported) continue;
     char test_path[32];
     snprintf(test_path, sizeof(test_path), "%sandroid/zImage", g_mounts[i].name);
     if (file_exists(test_path)) {
+      g_selected_mount_idx = i;
+      return;
+    }
+  }
+
+  for (size_t i = 0; i < NUM_MOUNTS; i++) {
+    if (g_mounts[i].is_supported) {
       g_selected_mount_idx = i;
       return;
     }
@@ -363,10 +543,16 @@ static void check_mount_files(const char *mount, MountFileStatus *status) {
   status->wifi_present = file_exists(path);
 
   snprintf(path, sizeof(path), "%sandroid/system.img", mount);
-  status->system_img_present = file_exists(path);
+  status->system_img_present = (get_file_size(path) >= (100LL * 1024LL * 1024LL));
 
   snprintf(path, sizeof(path), "%sandroid/vendor.img", mount);
-  status->vendor_img_present = file_exists(path);
+  status->vendor_img_present = (get_file_size(path) >= (1LL * 1024LL * 1024LL));
+
+  snprintf(path, sizeof(path), "%sandroid/userdata.img", mount);
+  status->userdata_img_present = (get_file_size(path) >= (256LL * 1024LL * 1024LL));
+
+  snprintf(path, sizeof(path), "%sandroid/cache.img", mount);
+  status->cache_img_present = (get_file_size(path) >= (16LL * 1024LL * 1024LL));
 
   snprintf(status->installed_version, sizeof(status->installed_version), "v1.x / legacy");
   snprintf(path, sizeof(path), "%sandroid/.vpk_version", mount);
@@ -404,6 +590,103 @@ static void check_mount_files(const char *mount, MountFileStatus *status) {
 static int are_keyfiles_present_on_mount(const MountFileStatus *status) {
   return (status->kernel_present && status->dtb_present &&
           status->payload_present && status->loader_present);
+}
+
+static uint64_t compute_required_space_bytes(const char *mount) {
+  MountFileStatus st;
+  memset(&st, 0, sizeof(st));
+  check_mount_files(mount, &st);
+
+  uint64_t req = 0;
+  if (!are_keyfiles_present_on_mount(&st)) {
+    req += 32ULL * 1024ULL * 1024ULL;
+  }
+  if (!st.system_img_present) {
+    req += 550ULL * 1024ULL * 1024ULL;
+  }
+  if (!st.vendor_img_present) {
+    req += 16ULL * 1024ULL * 1024ULL;
+  }
+  if (!st.userdata_img_present) {
+    req += (uint64_t)kUserdataSizesMb[g_userdata_size_idx] * 1024ULL * 1024ULL;
+  }
+  if (!st.cache_img_present) {
+    req += 64ULL * 1024ULL * 1024ULL;
+  }
+  if (st.system_img_present && st.vendor_img_present &&
+      st.userdata_img_present && st.cache_img_present) {
+    req += 128ULL * 1024ULL * 1024ULL;
+  } else {
+    req += 256ULL * 1024ULL * 1024ULL;
+  }
+  return req;
+}
+
+static int find_mount_index(const char *mount) {
+  for (size_t i = 0; i < NUM_MOUNTS; i++) {
+    if (strcmp(g_mounts[i].name, mount) == 0) {
+      return (int)i;
+    }
+  }
+  return -1;
+}
+
+static int check_storage_ready_or_modal(int mount_idx, int require_os_images) {
+  if (mount_idx < 0 || mount_idx >= (int)NUM_MOUNTS) {
+    return 0;
+  }
+
+  refresh_mounts();
+  const MountEntry *me = &g_mounts[mount_idx];
+  if (!me->is_mounted) {
+    gui_draw_progress_modal("STORAGE NOT MOUNTED", me->name, 0.0f,
+                            "Mount a supported SD2Vita partition first.",
+                            "TAP SCREEN OR PRESS CROSS TO RETURN");
+    sceKernelDelayThread(400 * 1000);
+    gui_wait_button_press(SCE_CTRL_CROSS | SCE_CTRL_CIRCLE | SCE_CTRL_START);
+    return 0;
+  }
+
+  if (!me->is_supported) {
+    gui_draw_progress_modal("UNSUPPORTED STORAGE",
+                            me->block_reason[0] ? me->block_reason : me->name, 0.0f,
+                            "Install to SD2Vita (ux0: or uma0:) with 4 GB+ free instead.",
+                            "TAP SCREEN OR PRESS CROSS TO RETURN");
+    sceKernelDelayThread(400 * 1000);
+    gui_wait_button_press(SCE_CTRL_CROSS | SCE_CTRL_CIRCLE | SCE_CTRL_START);
+    return 0;
+  }
+
+  uint64_t req_bytes = compute_required_space_bytes(me->name);
+  if (me->total_bytes > 0 && me->free_bytes < req_bytes) {
+    char req_str[16], free_str[16], msg[128];
+    format_size(req_bytes, req_str, sizeof(req_str));
+    format_size(me->free_bytes, free_str, sizeof(free_str));
+    snprintf(msg, sizeof(msg), "Need %s free, only %s available on %s.",
+             req_str, free_str, me->name);
+    gui_draw_progress_modal("INSUFFICIENT FREE SPACE", msg, 0.0f,
+                            "Free up space on SD2Vita (4 GB+ needed for first boot).",
+                            "TAP SCREEN OR PRESS CROSS TO RETURN");
+    sceKernelDelayThread(400 * 1000);
+    gui_wait_button_press(SCE_CTRL_CROSS | SCE_CTRL_CIRCLE | SCE_CTRL_START);
+    return 0;
+  }
+
+  if (require_os_images) {
+    MountFileStatus st;
+    memset(&st, 0, sizeof(st));
+    check_mount_files(me->name, &st);
+    if (!st.system_img_present || !st.vendor_img_present) {
+      gui_draw_progress_modal("ANDROID OS IMAGES MISSING", me->name, 0.0f,
+                              "Download OS (~510 MB) or copy system.img + vendor.img first.",
+                              "TAP SCREEN OR PRESS CROSS TO RETURN");
+      sceKernelDelayThread(400 * 1000);
+      gui_wait_button_press(SCE_CTRL_CROSS | SCE_CTRL_CIRCLE | SCE_CTRL_START);
+      return 0;
+    }
+  }
+
+  return 1;
 }
 
 static int are_bundled_files_present(void) {
@@ -726,8 +1009,8 @@ static int run_install_wizard(int is_first_run, int start_step) {
         gui_draw_md3_text(60, 300, "remain completely untouched on VitaOS.", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_BODY_MD);
 
         gui_draw_md3_text(44, 348, "1. Verify console hardware and bundled assets", MD3_DARK_ON_SURFACE, MD3_FONT_BODY_MD);
-        gui_draw_md3_text(44, 372, "2. Choose target storage (SD2Vita or Internal)", MD3_DARK_ON_SURFACE, MD3_FONT_BODY_MD);
-        gui_draw_md3_text(44, 396, "3. Install files and boot straight into Android", MD3_DARK_ON_SURFACE, MD3_FONT_BODY_MD);
+        gui_draw_md3_text(44, 372, "2. Choose SD2Vita storage (4.0 GB+ free required)", MD3_DARK_ON_SURFACE, MD3_FONT_BODY_MD);
+        gui_draw_md3_text(44, 396, "3. Install files and download Android OS (~510 MB)", MD3_DARK_ON_SURFACE, MD3_FONT_BODY_MD);
 
         GuiRect r_right = {484, 136, 452, 300};
         gui_draw_md3_card(&r_right, MD3_RADIUS_LG, MD3_DARK_SURFACE_CONTAINER, MD3_DARK_OUTLINE_VARIANT, 1);
@@ -783,13 +1066,22 @@ static int run_install_wizard(int is_first_run, int start_step) {
           snprintf(tbuf, sizeof(tbuf), "%s (%s)", g_mounts[i].name, g_mounts[i].label);
           int right_x = r_card.x + r_card.w - 12;
           if (g_mounts[i].is_mounted) {
-            int cw = gui_draw_md3_chip_right(right_x, r_card.y + 8, "Mounted", MD3_DARK_TERTIARY_CONTAINER, MD3_DARK_ON_TERTIARY_CONTAINER, MD3_RGBA(0, 0, 0, 0));
-            right_x -= (cw + 6);
+            uint64_t card_req = compute_required_space_bytes(g_mounts[i].name);
+            if (!g_mounts[i].is_supported) {
+              int cw = gui_draw_md3_chip_right(right_x, r_card.y + 8, "Unsupported", MD3_DARK_ERROR_CONTAINER, MD3_DARK_ON_ERROR_CONTAINER, MD3_RGBA(0, 0, 0, 0));
+              right_x -= (cw + 6);
+            } else if (g_mounts[i].total_bytes > 0 && g_mounts[i].free_bytes < card_req) {
+              int cw = gui_draw_md3_chip_right(right_x, r_card.y + 8, "Low Space", MD3_DARK_WARNING_CONTAINER, MD3_DARK_ON_WARNING_CONTAINER, MD3_RGBA(0, 0, 0, 0));
+              right_x -= (cw + 6);
+            } else {
+              int cw = gui_draw_md3_chip_right(right_x, r_card.y + 8, "Mounted", MD3_DARK_TERTIARY_CONTAINER, MD3_DARK_ON_TERTIARY_CONTAINER, MD3_RGBA(0, 0, 0, 0));
+              right_x -= (cw + 6);
+            }
           } else {
             int cw = gui_draw_md3_chip_right(right_x, r_card.y + 8, "Unmounted", MD3_DARK_SURFACE_CONTAINER_HIGHEST, MD3_DARK_ON_SURFACE_VARIANT, MD3_RGBA(0, 0, 0, 0));
             right_x -= (cw + 6);
           }
-          if (strcmp(g_mounts[i].name, "ux0:") == 0 || strcmp(g_mounts[i].name, "ur0:") == 0) {
+          if (strcmp(g_mounts[i].name, "ux0:") == 0 && g_mounts[i].is_supported) {
             int cw = gui_draw_md3_chip_right(right_x, r_card.y + 8, "Recommended", MD3_DARK_PRIMARY_CONTAINER, MD3_DARK_ON_PRIMARY_CONTAINER, MD3_RGBA(0, 0, 0, 0));
             right_x -= (cw + 6);
           }
@@ -797,11 +1089,15 @@ static int run_install_wizard(int is_first_run, int start_step) {
                                     is_sel ? MD3_DARK_PRIMARY : MD3_DARK_ON_SURFACE, MD3_FONT_LABEL_LG);
 
           if (g_mounts[i].is_mounted) {
-            char tot[16], fre[16], sub[64];
-            format_size(g_mounts[i].total_bytes, tot, sizeof(tot));
-            format_size(g_mounts[i].free_bytes, fre, sizeof(fre));
-            snprintf(sub, sizeof(sub), "%s free of %s", fre, tot);
-            gui_draw_md3_text(text_x, r_card.y + 30, sub, MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
+            if (!g_mounts[i].is_supported && g_mounts[i].block_reason[0]) {
+              gui_draw_md3_text_clipped(text_x, r_card.y + 30, r_card.w - 30, g_mounts[i].block_reason, MD3_DARK_ERROR, MD3_FONT_LABEL_SM);
+            } else {
+              char tot[16], fre[16], sub[64];
+              format_size(g_mounts[i].total_bytes, tot, sizeof(tot));
+              format_size(g_mounts[i].free_bytes, fre, sizeof(fre));
+              snprintf(sub, sizeof(sub), "%s free of %s", fre, tot);
+              gui_draw_md3_text(text_x, r_card.y + 30, sub, MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
+            }
           } else {
             gui_draw_md3_text(text_x, r_card.y + 30, "Not mounted - tap Mount Drive below", MD3_DARK_OUTLINE, MD3_FONT_LABEL_SM);
           }
@@ -813,39 +1109,78 @@ static int run_install_wizard(int is_first_run, int start_step) {
 
         const char *mname = g_mounts[g_selected_mount_idx].name;
         int is_mnt = g_mounts[g_selected_mount_idx].is_mounted;
-        char dst_path[64], free_buf[16];
+        int is_sup = g_mounts[g_selected_mount_idx].is_supported;
+        uint64_t req_bytes = compute_required_space_bytes(mname);
+        int low_space = (is_mnt && g_mounts[g_selected_mount_idx].total_bytes > 0 &&
+                         g_mounts[g_selected_mount_idx].free_bytes < req_bytes);
+        char dst_path[64], free_buf[16], req_buf[16], req_label[48];
         snprintf(dst_path, sizeof(dst_path), "%sandroid/", mname);
         format_size(g_mounts[g_selected_mount_idx].free_bytes, free_buf, sizeof(free_buf));
+        format_size(req_bytes, req_buf, sizeof(req_buf));
+        snprintf(req_label, sizeof(req_label), "%s (%u GB data)", req_buf,
+                 kUserdataSizesMb[g_userdata_size_idx] / 1024U);
 
-        gui_draw_md3_text(580, 180, "Destination Path", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
-        gui_draw_md3_text(580, 198, dst_path, MD3_DARK_PRIMARY, MD3_FONT_MONO_SM);
+        gui_draw_md3_text(580, 174, "Destination Path", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
+        gui_draw_md3_text(580, 192, dst_path, MD3_DARK_PRIMARY, MD3_FONT_MONO_SM);
 
-        gui_draw_md3_text(580, 224, "Required Space", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
-        gui_draw_md3_text(580, 242, "~26 MB (Kernel + Loaders)", MD3_DARK_ON_SURFACE, MD3_FONT_BODY_MD);
+        gui_draw_md3_text(580, 214, "Data Size (L/R or Tap)", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
+        for (int ci = 0; ci < NUM_USERDATA_SIZES; ci++) {
+          int sel = (ci == g_userdata_size_idx);
+          GuiRect r_sz = {580 + ci * 68, 232, 62, 28};
+          gui_draw_md3_card(&r_sz, MD3_RADIUS_SM,
+                            sel ? MD3_DARK_PRIMARY_CONTAINER : MD3_DARK_SURFACE_CONTAINER_HIGH,
+                            sel ? MD3_DARK_PRIMARY : MD3_DARK_OUTLINE_VARIANT,
+                            sel ? 2 : 1);
+          gui_draw_md3_text(r_sz.x + 21, r_sz.y + 6, kUserdataLabels[ci],
+                            sel ? MD3_DARK_ON_PRIMARY_CONTAINER : MD3_DARK_ON_SURFACE,
+                            MD3_FONT_LABEL_SM);
+        }
 
-        gui_draw_md3_text(580, 268, "Available Free Space", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
-        gui_draw_md3_text(580, 286, is_mnt ? free_buf : "Partition unmounted",
-                          is_mnt ? MD3_DARK_TERTIARY : MD3_DARK_WARNING, MD3_FONT_BODY_MD);
+        gui_draw_md3_text(580, 268, "Required Free", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
+        gui_draw_md3_text(580, 286, req_label, MD3_DARK_ON_SURFACE, MD3_FONT_LABEL_SM);
 
-        GuiRect r_tip = {580, 322, 336, 98};
+        gui_draw_md3_text(764, 268, "Available Free", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
+        gui_draw_md3_text(764, 286, is_mnt ? free_buf : "Unmounted",
+                          (!is_mnt || low_space) ? MD3_DARK_WARNING : (is_sup ? MD3_DARK_TERTIARY : MD3_DARK_ERROR),
+                          MD3_FONT_LABEL_SM);
+
+        GuiRect r_tip = {580, 314, 336, 108};
         gui_draw_md3_card(&r_tip, MD3_RADIUS_MD,
-                          is_mnt ? MD3_DARK_SURFACE_CONTAINER_HIGH : MD3_DARK_WARNING_CONTAINER,
+                          !is_mnt ? MD3_DARK_WARNING_CONTAINER :
+                          (!is_sup ? MD3_DARK_ERROR_CONTAINER :
+                          (low_space ? MD3_DARK_WARNING_CONTAINER : MD3_DARK_SURFACE_CONTAINER_HIGH)),
                           MD3_RGBA(0, 0, 0, 0), 0);
-        if (is_mnt) {
-          gui_draw_md3_text(594, 334, "Storage Recommendation", MD3_DARK_PRIMARY, MD3_FONT_LABEL_LG);
-          gui_draw_md3_text(594, 358, "ux0: (SD2Vita) is best for Android 8.1 Go.", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
-          gui_draw_md3_text(594, 378, "Existing wpa_supplicant.conf is kept.", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
+        if (!is_mnt) {
+          gui_draw_md3_text(594, 326, "Drive Not Mounted", MD3_DARK_ON_WARNING_CONTAINER, MD3_FONT_LABEL_LG);
+          gui_draw_md3_text(594, 350, "Select Mount Drive below to mount", MD3_DARK_ON_WARNING_CONTAINER, MD3_FONT_LABEL_SM);
+          gui_draw_md3_text(594, 370, "this partition before installing.", MD3_DARK_ON_WARNING_CONTAINER, MD3_FONT_LABEL_SM);
+        } else if (!is_sup) {
+          gui_draw_md3_text(594, 326, "Unsupported Storage", MD3_DARK_ON_ERROR_CONTAINER, MD3_FONT_LABEL_LG);
+          gui_draw_md3_text_clipped(594, 350, 308, g_mounts[g_selected_mount_idx].block_reason, MD3_DARK_ON_ERROR_CONTAINER, MD3_FONT_LABEL_SM);
+          gui_draw_md3_text(594, 370, "Use SD2Vita (ux0: or uma0:) instead.", MD3_DARK_ON_ERROR_CONTAINER, MD3_FONT_LABEL_SM);
+        } else if (low_space) {
+          gui_draw_md3_text(594, 326, "Insufficient Free Space", MD3_DARK_ON_WARNING_CONTAINER, MD3_FONT_LABEL_LG);
+          gui_draw_md3_text(594, 350, "Free up space on SD2Vita or choose", MD3_DARK_ON_WARNING_CONTAINER, MD3_FONT_LABEL_SM);
+          gui_draw_md3_text(594, 370, "a smaller Data Size above.", MD3_DARK_ON_WARNING_CONTAINER, MD3_FONT_LABEL_SM);
+        } else if (kUserdataSizesMb[g_userdata_size_idx] >= 4096U) {
+          gui_draw_md3_text(594, 326, "Storage Ready (4 GB+ Data)", MD3_DARK_PRIMARY, MD3_FONT_LABEL_LG);
+          gui_draw_md3_text(594, 350, "Requires exFAT SD2Vita (default).", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
+          gui_draw_md3_text(594, 370, "FAT32 auto-clamps to 3.75 GB.", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
         } else {
-          gui_draw_md3_text(594, 334, "Drive Not Mounted", MD3_DARK_ON_WARNING_CONTAINER, MD3_FONT_LABEL_LG);
-          gui_draw_md3_text(594, 358, "Select Mount Drive below to mount", MD3_DARK_ON_WARNING_CONTAINER, MD3_FONT_LABEL_SM);
-          gui_draw_md3_text(594, 378, "this partition before installing.", MD3_DARK_ON_WARNING_CONTAINER, MD3_FONT_LABEL_SM);
+          gui_draw_md3_text(594, 326, "Storage Ready", MD3_DARK_PRIMARY, MD3_FONT_LABEL_LG);
+          gui_draw_md3_text(594, 350, "SD2Vita has enough space for Android.", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
+          gui_draw_md3_text(594, 370, "Existing wpa_supplicant.conf is kept.", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
         }
 
         gui_draw_md3_button(&r_prev, "Back", "Hardware check", "O", MD3_BTN_TONAL, 0);
-        if (is_mnt) {
-          gui_draw_md3_button(&r_next, "Install Here", "Begin copying files", "X", MD3_BTN_FILLED_PRIMARY, 0);
-        } else {
+        if (!is_mnt) {
           gui_draw_md3_button(&r_next, "Mount Drive", "Mount selected storage", "X", MD3_BTN_FILLED_WARNING, 0);
+        } else if (!is_sup) {
+          gui_draw_md3_button(&r_next, "Unsupported", "Choose SD2Vita drive", "X", MD3_BTN_TONAL, 0);
+        } else if (low_space) {
+          gui_draw_md3_button(&r_next, "Low Space", "Need more free space", "X", MD3_BTN_FILLED_WARNING, 0);
+        } else {
+          gui_draw_md3_button(&r_next, "Install Here", "Begin copying files", "X", MD3_BTN_FILLED_PRIMARY, 0);
         }
       } else if (step == 3) {
         draw_wizard_chrome(3, "Installation Complete", 1, &r_dash);
@@ -855,6 +1190,10 @@ static int run_install_wizard(int is_first_run, int start_step) {
         memset(&st, 0, sizeof(st));
         check_mount_files(mname, &st);
         int ready = (last_errors == 0 && are_keyfiles_present_on_mount(&st));
+        int has_os = (st.system_img_present && st.vendor_img_present);
+        uint64_t req_done = compute_required_space_bytes(mname);
+        int has_space = !(g_mounts[g_selected_mount_idx].total_bytes > 0 &&
+                          g_mounts[g_selected_mount_idx].free_bytes < req_done);
 
         GuiRect r_banner = {24, 136, 912, 82};
         if (ready) {
@@ -889,12 +1228,26 @@ static int run_install_wizard(int is_first_run, int start_step) {
                           MD3_DARK_ON_SURFACE, MD3_FONT_BODY_MD);
 
         gui_draw_rect(44, 354, 872, 1, MD3_DARK_OUTLINE_VARIANT);
-        gui_draw_md3_text(44, 368, "Press X (Boot Android Now) to launch Android 8.1 immediately, or O to open the launcher dashboard.", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_BODY_MD);
-        gui_draw_md3_text(44, 392, "To return to VitaOS later, run reboot or power off from Android.", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_BODY_MD);
+        if (ready && !has_os) {
+          gui_draw_md3_text(44, 368, "Press X (Download OS) to fetch system.img + vendor.img (~510 MB) over Wi-Fi.", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_BODY_MD);
+          gui_draw_md3_text(44, 392, "Or copy system.img and vendor.img manually into ux0:android/ from your PC.", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_BODY_MD);
+        } else if (ready && !has_space) {
+          char low_msg[96];
+          snprintf(low_msg, sizeof(low_msg),
+                   "Not enough free space remains on this card to create %u GB userdata.img.",
+                   kUserdataSizesMb[g_userdata_size_idx] / 1024U);
+          gui_draw_md3_text(44, 368, low_msg, MD3_DARK_WARNING, MD3_FONT_BODY_MD);
+          gui_draw_md3_text(44, 392, "Free up space on your SD2Vita before booting Android.", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_BODY_MD);
+        } else {
+          gui_draw_md3_text(44, 368, "Press X (Boot Android Now) to launch Android 8.1 immediately, or O to open dashboard.", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_BODY_MD);
+          gui_draw_md3_text(44, 392, "First boot creates userdata.img (1-2 min). Wait 1-2 min at Setup Wizard.", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_BODY_MD);
+        }
 
         gui_draw_md3_button(&r_prev, "Back to Launcher", "Open dashboard", "O", MD3_BTN_TONAL, 0);
-        if (ready) {
+        if (ready && has_os && has_space) {
           gui_draw_md3_button(&r_next, "Boot Android Now", "Launch Android 8.1", "X", MD3_BTN_FILLED_PRIMARY, 0);
+        } else if (ready && !has_os) {
+          gui_draw_md3_button(&r_next, "Download OS", "Fetch system + vendor ~510 MB", "X", MD3_BTN_FILLED_WARNING, 0);
         } else {
           gui_draw_md3_button(&r_next, "Retry Install", "Choose another drive", "X", MD3_BTN_FILLED_WARNING, 0);
         }
@@ -923,6 +1276,15 @@ static int run_install_wizard(int is_first_run, int start_step) {
           GuiRect r_card = {24, 136 + (int)i * (card_h + card_gap), 520, card_h};
           if (gui_hit_test(&r_card, ts.x, ts.y)) {
             g_selected_mount_idx = (int)i;
+            sync_userdata_size_from_mount(g_mounts[g_selected_mount_idx].name);
+            needs_redraw = 1;
+            break;
+          }
+        }
+        for (int ci = 0; ci < NUM_USERDATA_SIZES; ci++) {
+          GuiRect r_sz = {580 + ci * 68, 232, 62, 28};
+          if (gui_hit_test(&r_sz, ts.x, ts.y)) {
+            set_userdata_size_idx(g_mounts[g_selected_mount_idx].name, ci);
             needs_redraw = 1;
             break;
           }
@@ -946,20 +1308,35 @@ static int run_install_wizard(int is_first_run, int start_step) {
             mount_partition_interactive(g_mounts[g_selected_mount_idx].name);
             refresh_mounts();
             needs_redraw = 1;
-          } else {
+          } else if (check_storage_ready_or_modal(g_selected_mount_idx, 0)) {
             save_mount_preference(g_mounts[g_selected_mount_idx].name);
+            save_configured_userdata_mb(g_mounts[g_selected_mount_idx].name,
+                                        kUserdataSizesMb[g_userdata_size_idx]);
             step = 2;
+          } else {
+            needs_redraw = 1;
           }
         } else if (step == 3) {
           MountFileStatus st;
           memset(&st, 0, sizeof(st));
           check_mount_files(g_mounts[g_selected_mount_idx].name, &st);
           if (last_errors == 0 && are_keyfiles_present_on_mount(&st)) {
-            return 1;
+            if (!st.system_img_present || !st.vendor_img_present) {
+              if (check_storage_ready_or_modal(g_selected_mount_idx, 0)) {
+                download_android_images(g_mounts[g_selected_mount_idx].name);
+              }
+              refresh_mounts();
+              needs_redraw = 1;
+            } else if (check_storage_ready_or_modal(g_selected_mount_idx, 1)) {
+              return 1;
+            } else {
+              needs_redraw = 1;
+            }
+          } else {
+            refresh_mounts();
+            step = 1;
+            needs_redraw = 1;
           }
-          refresh_mounts();
-          step = 1;
-          needs_redraw = 1;
         }
       }
     }
@@ -970,10 +1347,20 @@ static int run_install_wizard(int is_first_run, int start_step) {
         return 0;
       } else if (step == 1 && (pad.buttons & (SCE_CTRL_UP | SCE_CTRL_LEFT))) {
         g_selected_mount_idx = (g_selected_mount_idx + (int)NUM_MOUNTS - 1) % (int)NUM_MOUNTS;
+        sync_userdata_size_from_mount(g_mounts[g_selected_mount_idx].name);
         needs_redraw = 1;
         sceKernelDelayThread(150 * 1000);
       } else if (step == 1 && (pad.buttons & (SCE_CTRL_DOWN | SCE_CTRL_RIGHT))) {
         g_selected_mount_idx = (g_selected_mount_idx + 1) % (int)NUM_MOUNTS;
+        sync_userdata_size_from_mount(g_mounts[g_selected_mount_idx].name);
+        needs_redraw = 1;
+        sceKernelDelayThread(150 * 1000);
+      } else if (step == 1 && (pad.buttons & (SCE_CTRL_LTRIGGER | SCE_CTRL_L1))) {
+        set_userdata_size_idx(g_mounts[g_selected_mount_idx].name, g_userdata_size_idx - 1);
+        needs_redraw = 1;
+        sceKernelDelayThread(150 * 1000);
+      } else if (step == 1 && (pad.buttons & (SCE_CTRL_RTRIGGER | SCE_CTRL_R1))) {
+        set_userdata_size_idx(g_mounts[g_selected_mount_idx].name, g_userdata_size_idx + 1);
         needs_redraw = 1;
         sceKernelDelayThread(150 * 1000);
       } else if (pad.buttons & SCE_CTRL_CIRCLE) {
@@ -996,20 +1383,35 @@ static int run_install_wizard(int is_first_run, int start_step) {
             mount_partition_interactive(g_mounts[g_selected_mount_idx].name);
             refresh_mounts();
             needs_redraw = 1;
-          } else {
+          } else if (check_storage_ready_or_modal(g_selected_mount_idx, 0)) {
             save_mount_preference(g_mounts[g_selected_mount_idx].name);
+            save_configured_userdata_mb(g_mounts[g_selected_mount_idx].name,
+                                        kUserdataSizesMb[g_userdata_size_idx]);
             step = 2;
+          } else {
+            needs_redraw = 1;
           }
         } else if (step == 3) {
           MountFileStatus st;
           memset(&st, 0, sizeof(st));
           check_mount_files(g_mounts[g_selected_mount_idx].name, &st);
           if (last_errors == 0 && are_keyfiles_present_on_mount(&st)) {
-            return 1;
+            if (!st.system_img_present || !st.vendor_img_present) {
+              if (check_storage_ready_or_modal(g_selected_mount_idx, 0)) {
+                download_android_images(g_mounts[g_selected_mount_idx].name);
+              }
+              refresh_mounts();
+              needs_redraw = 1;
+            } else if (check_storage_ready_or_modal(g_selected_mount_idx, 1)) {
+              return 1;
+            } else {
+              needs_redraw = 1;
+            }
+          } else {
+            refresh_mounts();
+            step = 1;
+            needs_redraw = 1;
           }
-          refresh_mounts();
-          step = 1;
-          needs_redraw = 1;
         }
       }
     }
@@ -1240,6 +1642,19 @@ static void view_boot_log(void) {
 }
 
 static void boot_linux(const char *mount, int debug_mode) {
+  int mount_idx = find_mount_index(mount);
+  if (mount_idx >= 0 && !check_storage_ready_or_modal(mount_idx, 1)) {
+    return;
+  }
+  {
+    MountFileStatus boot_st;
+    memset(&boot_st, 0, sizeof(boot_st));
+    check_mount_files(mount, &boot_st);
+    if (!boot_st.userdata_img_present) {
+      save_configured_userdata_mb(mount, kUserdataSizesMb[g_userdata_size_idx]);
+    }
+  }
+
   debug_log_init();
 
   debug_log_printf(COLOR_CYAN,
@@ -1602,14 +2017,23 @@ static void render_main_ui(const MountFileStatus *status, int installed, int has
     /* Right-aligned status chip */
     int chip_x_right = r_card.x + r_card.w - 12;
     if (g_mounts[i].is_mounted) {
-      int cw = gui_draw_md3_chip_right(chip_x_right, r_card.y + 10, "Mounted", MD3_DARK_TERTIARY_CONTAINER, MD3_DARK_ON_TERTIARY_CONTAINER, MD3_RGBA(0, 0, 0, 0));
-      chip_x_right -= (cw + 6);
+      uint64_t card_req = compute_required_space_bytes(g_mounts[i].name);
+      if (!g_mounts[i].is_supported) {
+        int cw = gui_draw_md3_chip_right(chip_x_right, r_card.y + 10, "Unsupported", MD3_DARK_ERROR_CONTAINER, MD3_DARK_ON_ERROR_CONTAINER, MD3_RGBA(0, 0, 0, 0));
+        chip_x_right -= (cw + 6);
+      } else if (g_mounts[i].total_bytes > 0 && g_mounts[i].free_bytes < card_req) {
+        int cw = gui_draw_md3_chip_right(chip_x_right, r_card.y + 10, "Low Space", MD3_DARK_WARNING_CONTAINER, MD3_DARK_ON_WARNING_CONTAINER, MD3_RGBA(0, 0, 0, 0));
+        chip_x_right -= (cw + 6);
+      } else {
+        int cw = gui_draw_md3_chip_right(chip_x_right, r_card.y + 10, "Mounted", MD3_DARK_TERTIARY_CONTAINER, MD3_DARK_ON_TERTIARY_CONTAINER, MD3_RGBA(0, 0, 0, 0));
+        chip_x_right -= (cw + 6);
+      }
     } else {
       int cw = gui_draw_md3_chip_right(chip_x_right, r_card.y + 10, "Unmounted", MD3_DARK_SURFACE_CONTAINER_HIGHEST, MD3_DARK_ON_SURFACE_VARIANT, MD3_RGBA(0, 0, 0, 0));
       chip_x_right -= (cw + 6);
     }
 
-    if (strcmp(g_mounts[i].name, "ux0:") == 0 || strcmp(g_mounts[i].name, "ur0:") == 0) {
+    if (strcmp(g_mounts[i].name, "ux0:") == 0 && g_mounts[i].is_supported) {
       int cw = gui_draw_md3_chip_right(chip_x_right, r_card.y + 10, "Recommended", MD3_DARK_PRIMARY_CONTAINER, MD3_DARK_ON_PRIMARY_CONTAINER, MD3_RGBA(0, 0, 0, 0));
       chip_x_right -= (cw + 6);
     }
@@ -1657,6 +2081,11 @@ static void render_main_ui(const MountFileStatus *status, int installed, int has
 
   const char *target_mount = g_mounts[g_selected_mount_idx].name;
   int is_target_mounted = g_mounts[g_selected_mount_idx].is_mounted;
+  int is_target_supported = g_mounts[g_selected_mount_idx].is_supported;
+  uint64_t target_req_bytes = compute_required_space_bytes(target_mount);
+  int is_target_low_space = (is_target_mounted && is_target_supported &&
+                             g_mounts[g_selected_mount_idx].total_bytes > 0 &&
+                             g_mounts[g_selected_mount_idx].free_bytes < target_req_bytes);
 
   /* Readiness Banner */
   GuiRect r_banner = {482, 108, 444, 54};
@@ -1665,6 +2094,20 @@ static void render_main_ui(const MountFileStatus *status, int installed, int has
     gui_draw_icon_status(506, 135, MD3_ICON_ERROR, MD3_DARK_ERROR, MD3_DARK_ON_ERROR);
     gui_draw_md3_text(528, 115, "Target unmounted", MD3_DARK_ON_ERROR_CONTAINER, MD3_FONT_TITLE_MD);
     gui_draw_md3_text(528, 138, "Select Mount Drive below or press X", MD3_DARK_ON_ERROR_CONTAINER, MD3_FONT_LABEL_SM);
+  } else if (!is_target_supported) {
+    gui_draw_md3_card(&r_banner, MD3_RADIUS_MD, MD3_DARK_ERROR_CONTAINER, MD3_RGBA(0, 0, 0, 0), 0);
+    gui_draw_icon_status(506, 135, MD3_ICON_ERROR, MD3_DARK_ERROR, MD3_DARK_ON_ERROR);
+    gui_draw_md3_text(528, 115, "Unsupported storage", MD3_DARK_ON_ERROR_CONTAINER, MD3_FONT_TITLE_MD);
+    gui_draw_md3_text_clipped(528, 138, 386, g_mounts[g_selected_mount_idx].block_reason, MD3_DARK_ON_ERROR_CONTAINER, MD3_FONT_LABEL_SM);
+  } else if (is_target_low_space) {
+    gui_draw_md3_card(&r_banner, MD3_RADIUS_MD, MD3_DARK_WARNING_CONTAINER, MD3_RGBA(0, 0, 0, 0), 0);
+    gui_draw_icon_status(506, 135, MD3_ICON_WARNING, MD3_DARK_WARNING, MD3_DARK_ON_WARNING);
+    gui_draw_md3_text(528, 115, "Insufficient free space", MD3_DARK_ON_WARNING_CONTAINER, MD3_FONT_TITLE_MD);
+    char lmsg[96], rbuf[16], fbuf[16];
+    format_size(target_req_bytes, rbuf, sizeof(rbuf));
+    format_size(g_mounts[g_selected_mount_idx].free_bytes, fbuf, sizeof(fbuf));
+    snprintf(lmsg, sizeof(lmsg), "Need %s free, only %s available", rbuf, fbuf);
+    gui_draw_md3_text_clipped(528, 138, 386, lmsg, MD3_DARK_ON_WARNING_CONTAINER, MD3_FONT_LABEL_SM);
   } else if (installed && status->version_mismatch) {
     gui_draw_md3_card(&r_banner, MD3_RADIUS_MD, MD3_DARK_WARNING_CONTAINER, MD3_RGBA(0, 0, 0, 0), 0);
     gui_draw_icon_status(506, 135, MD3_ICON_WARNING, MD3_DARK_WARNING, MD3_DARK_ON_WARNING);
@@ -1736,8 +2179,19 @@ static void render_main_ui(const MountFileStatus *status, int installed, int has
   gui_draw_md3_text(486, 338, "Destination", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
   gui_draw_md3_text(596, 338, dst_info, MD3_DARK_PRIMARY, MD3_FONT_MONO_SM);
 
-  gui_draw_md3_text(486, 360, "Pre-Staging", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
-  gui_draw_md3_text(596, 360, "DRAM In-Memory (Active)", MD3_DARK_TERTIARY, MD3_FONT_BODY_MD);
+  gui_draw_md3_text(486, 360, "Data Storage", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
+  if (status->userdata_img_present) {
+    char ud_path[96], ud_sz[16], ud_buf[48];
+    snprintf(ud_path, sizeof(ud_path), "%sandroid/userdata.img", target_mount);
+    format_size((uint64_t)get_file_size(ud_path), ud_sz, sizeof(ud_sz));
+    snprintf(ud_buf, sizeof(ud_buf), "%s (existing)", ud_sz);
+    gui_draw_md3_text(596, 360, ud_buf, MD3_DARK_TERTIARY, MD3_FONT_BODY_MD);
+  } else {
+    char ud_buf[48];
+    snprintf(ud_buf, sizeof(ud_buf), "%u GB (Tap to change)",
+             kUserdataSizesMb[g_userdata_size_idx] / 1024U);
+    gui_draw_md3_text(596, 360, ud_buf, MD3_DARK_PRIMARY, MD3_FONT_BODY_MD);
+  }
 
   char free_str[16];
   format_size(g_mounts[g_selected_mount_idx].free_bytes, free_str, sizeof(free_str));
@@ -1745,17 +2199,21 @@ static void render_main_ui(const MountFileStatus *status, int installed, int has
   gui_draw_md3_text(596, 382, free_str, MD3_DARK_ON_SURFACE, MD3_FONT_BODY_MD);
 
   gui_draw_md3_text(486, 404, "Storage Role", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
-  if (strcmp(target_mount, "ux0:") == 0) {
-    gui_draw_md3_text(596, 404, "SD2Vita (Recommended #1)", MD3_DARK_TERTIARY, MD3_FONT_BODY_MD);
-  } else if (strcmp(target_mount, "ur0:") == 0) {
-    gui_draw_md3_text(596, 404, "Internal Storage (Recommended #2)", MD3_DARK_PRIMARY, MD3_FONT_BODY_MD);
+  if (!is_target_supported && g_mounts[g_selected_mount_idx].block_reason[0]) {
+    gui_draw_md3_text_clipped(596, 404, 326, g_mounts[g_selected_mount_idx].block_reason, MD3_DARK_ERROR, MD3_FONT_LABEL_SM);
+  } else if (strcmp(target_mount, "ux0:") == 0) {
+    gui_draw_md3_text(596, 404, "SD2Vita (Recommended)", MD3_DARK_TERTIARY, MD3_FONT_BODY_MD);
   } else {
-    gui_draw_md3_text(596, 404, "Secondary / Custom Partition", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_BODY_MD);
+    gui_draw_md3_text(596, 404, "SD2Vita / Secondary Storage", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_BODY_MD);
   }
 
   /* Bottom Action Bar */
   if (!is_target_mounted) {
     gui_draw_md3_button(r_btn1, "Mount Drive", "Mount storage partition", "X", MD3_BTN_FILLED_WARNING, pressed_btn == 1);
+  } else if (!is_target_supported) {
+    gui_draw_md3_button(r_btn1, "Unsupported", "Choose SD2Vita drive", "X", MD3_BTN_TONAL, pressed_btn == 1);
+  } else if (is_target_low_space) {
+    gui_draw_md3_button(r_btn1, "Low Space", "Need more free space", "X", MD3_BTN_FILLED_WARNING, pressed_btn == 1);
   } else if (installed && status->version_mismatch) {
     gui_draw_md3_button(r_btn1, "Update & Boot", "Sync new boot files", "X", MD3_BTN_FILLED_WARNING, pressed_btn == 1);
   } else if (installed && (!status->system_img_present || !status->vendor_img_present)) {
@@ -1784,18 +2242,29 @@ int main(int argc, char *argv[]) {
 
   refresh_mounts();
   load_mount_preference();
+  sync_userdata_size_from_mount(g_mounts[g_selected_mount_idx].name);
 
   if (!g_mounts[g_selected_mount_idx].is_mounted) {
     mount_partition(g_mounts[g_selected_mount_idx].name);
     refresh_mounts();
   }
 
-  /* If preferred drive is still not mounted, fallback to first mounted drive */
-  if (!g_mounts[g_selected_mount_idx].is_mounted) {
+  /* If preferred drive is not supported or not mounted, fallback to first supported mounted drive */
+  if (!g_mounts[g_selected_mount_idx].is_mounted || !g_mounts[g_selected_mount_idx].is_supported) {
+    int found_sup = 0;
     for (size_t i = 0; i < NUM_MOUNTS; i++) {
-      if (g_mounts[i].is_mounted) {
+      if (g_mounts[i].is_mounted && g_mounts[i].is_supported) {
         g_selected_mount_idx = i;
+        found_sup = 1;
         break;
+      }
+    }
+    if (!found_sup && !g_mounts[g_selected_mount_idx].is_mounted) {
+      for (size_t i = 0; i < NUM_MOUNTS; i++) {
+        if (g_mounts[i].is_mounted) {
+          g_selected_mount_idx = i;
+          break;
+        }
       }
     }
   }
@@ -1939,6 +2408,17 @@ int main(int argc, char *argv[]) {
         continue;
       }
 
+      /* Cycle userdata.img size if not yet created */
+      GuiRect r_ud_row = {482, 354, 444, 24};
+      if (!status.userdata_img_present && is_target_mounted &&
+          g_mounts[g_selected_mount_idx].is_supported &&
+          gui_hit_test(&r_ud_row, ts.x, ts.y)) {
+        set_userdata_size_idx(target_mount, g_userdata_size_idx + 1);
+        needs_redraw = 1;
+        sceKernelDelayThread(120 * 1000);
+        continue;
+      }
+
       /* Partition selection touch */
       for (int v = 0; v < visible_count; v++) {
         int i = visible_indices[v];
@@ -1966,6 +2446,8 @@ int main(int argc, char *argv[]) {
         sceKernelDelayThread(80 * 1000);
         if (!is_target_mounted) {
           mount_partition_interactive(target_mount);
+        } else if (!g_mounts[g_selected_mount_idx].is_supported) {
+          check_storage_ready_or_modal(g_selected_mount_idx, 0);
         } else if (installed && has_bundled && status.version_mismatch) {
           if (prompt_boot_update_dialog(target_mount, status.installed_version)) {
             if (run_install_wizard(0, 2)) {
@@ -1975,7 +2457,9 @@ int main(int argc, char *argv[]) {
             boot_linux(target_mount, 0);
           }
         } else if (installed && (!status.system_img_present || !status.vendor_img_present)) {
-          download_android_images(target_mount);
+          if (check_storage_ready_or_modal(g_selected_mount_idx, 0)) {
+            download_android_images(target_mount);
+          }
         } else if (installed) {
           boot_linux(target_mount, 0);
         } else if (has_bundled) {
@@ -2126,6 +2610,8 @@ int main(int argc, char *argv[]) {
         sceKernelDelayThread(80 * 1000);
         if (!is_target_mounted) {
           mount_partition_interactive(target_mount);
+        } else if (!g_mounts[g_selected_mount_idx].is_supported) {
+          check_storage_ready_or_modal(g_selected_mount_idx, 0);
         } else if (installed && has_bundled && status.version_mismatch) {
           if (prompt_boot_update_dialog(target_mount, status.installed_version)) {
             if (run_install_wizard(0, 2)) {
@@ -2135,7 +2621,9 @@ int main(int argc, char *argv[]) {
             boot_linux(target_mount, 0);
           }
         } else if (installed && (!status.system_img_present || !status.vendor_img_present)) {
-          download_android_images(target_mount);
+          if (check_storage_ready_or_modal(g_selected_mount_idx, 0)) {
+            download_android_images(target_mount);
+          }
         } else if (installed) {
           boot_linux(target_mount, 0);
         } else if (has_bundled) {

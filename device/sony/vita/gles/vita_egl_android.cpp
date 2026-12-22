@@ -781,6 +781,7 @@ VITA_GL_EXPORT EGLBoolean eglQueryContext(EGLDisplay dpy, EGLContext ctx_in,
 }
 
 VITA_GL_EXPORT EGLBoolean eglReleaseThread(void) {
+    vita_gl_ctx_make_current(nullptr, -1, 0, 0, 0, 0, 0, nullptr);
     g_cur_ctx = nullptr;
     g_cur_draw = nullptr;
     g_cur_read = nullptr;
@@ -1318,6 +1319,10 @@ VITA_GL_EXPORT EGLBoolean eglDestroyImageKHR(EGLDisplay dpy, EGLImageKHR image) 
 VITA_GL_EXPORT EGLSyncKHR eglCreateSyncKHR(EGLDisplay dpy, EGLenum type, const EGLint* attrib_list) {
     (void)dpy;
     (void)attrib_list;
+    if (type != EGL_SYNC_FENCE_KHR) {
+        setError(EGL_BAD_ATTRIBUTE, EGL_FALSE);
+        return EGL_NO_SYNC_KHR;
+    }
     if (g_cur_ctx && g_cur_ctx->gl_ctx) {
         vita_gl_ctx_flush(g_cur_ctx->gl_ctx);
     }

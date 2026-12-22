@@ -21,10 +21,10 @@ fi
 
 # Resolve LinuxOnVita kernel source:
 # Prefer already-patched local /vita-linux/sources/vita-linux-port/linux_vita when mounted,
-# otherwise fall back to cloning LinuxOnVita (2.0.0) + linux_vita and applying patches.
+# otherwise fall back to cloning LinuxOnVita (2.1.0) + linux_vita and applying patches.
 LOCAL_VITA_KERNEL="/vita-linux/sources/vita-linux-port/linux_vita"
 if [ -d "${LOCAL_VITA_KERNEL}" ]; then
-    echo "Syncing pre-patched LinuxOnVita 2.0.0 kernel source from ${LOCAL_VITA_KERNEL}..."
+    echo "Syncing pre-patched LinuxOnVita 2.1.0 kernel source from ${LOCAL_VITA_KERNEL}..."
     mkdir -p "${KERNEL_DIR}"
     rm -rf "${KERNEL_DIR}/.git"
     rsync -a --delete \
@@ -58,8 +58,8 @@ else
     if [ ! -d "${VITA_LINUX_SRC}/patches/kernel" ]; then
         VITA_LINUX_SRC="${SRC_DIR}/LinuxOnVita"
         if [ ! -d "${VITA_LINUX_SRC}" ]; then
-            echo "Cloning LinuxOnVita (branch 2.0.0) for kernel configs and drivers..."
-            git clone --branch 2.0.0 --depth 1 https://github.com/devwithzachary/LinuxOnVita.git "${VITA_LINUX_SRC}"
+            echo "Cloning LinuxOnVita (branch 2.1.0) for kernel configs and drivers..."
+            git clone --branch 2.1.0 --depth 1 https://github.com/devwithzachary/LinuxOnVita.git "${VITA_LINUX_SRC}"
         fi
     fi
     echo "Using standalone LinuxOnVita kernel assets from: ${VITA_LINUX_SRC}"
@@ -104,6 +104,10 @@ make ARCH=arm CROSS_COMPILE="${CROSS_COMPILE}" vita_defconfig
 ./scripts/config --file .config --set-str CONFIG_INITRAMFS_SOURCE "rootfs.cpio.zst"
 ./scripts/config --file .config --enable CONFIG_RD_ZSTD
 make ARCH=arm CROSS_COMPILE="${CROSS_COMPILE}" olddefconfig
+
+echo "Verifying LinuxOnVita 2.1.0 performance & memory flags..."
+grep -E "^(CONFIG_KERNEL_LZ4|CONFIG_PREEMPT|CONFIG_HIGH_RES_TIMERS|CONFIG_NO_HZ_IDLE|CONFIG_HZ_300|CONFIG_LRU_GEN|CONFIG_LRU_GEN_ENABLED|CONFIG_ZRAM_MULTI_COMP|CONFIG_SQUASHFS_DECOMP_MULTI_PERCPU|CONFIG_CPU_FREQ_GOV_SCHEDUTIL|CONFIG_TCP_CONG_BBR|CONFIG_UNWINDER_ARM)=" .config || true
+grep -E "^# CONFIG_(MMC_DEBUG|DYNAMIC_DEBUG|SLUB_DEBUG|SCHED_DEBUG|DEBUG_PREEMPT) is not set" .config || true
 
 echo "Setting Android bootargs in Vita DTS files..."
 DTS_BASE="${KERNEL_DIR}/arch/arm/boot/dts"

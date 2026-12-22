@@ -156,14 +156,66 @@ if [ -f /mnt/vita/android/system.img ] && [ ! -f /mnt/vita/android/recovery.flag
         fi
 
         if [ ! -f /mnt/vita/android/userdata.img ] || [ ! -f /mnt/vita/android/.userdata_ext4 ]; then
-            printf 'Preparing Android data storage...\n' > /dev/vita-splash.msg
-            echo "Creating 2048 MB journaled ext4 userdata.img..."
-            rm -f /mnt/vita/android/userdata.img
-            dd if=/dev/zero of=/mnt/vita/android/userdata.img bs=1M count=2048 2>/dev/null
-            /sbin/mke2fs -t ext4 -j -F -O ^metadata_csum -L userdata /mnt/vita/android/userdata.img >/dev/null 2>&1 || \
-                echo "WARN: mke2fs userdata.img failed"
-            touch /mnt/vita/android/.userdata_ext4
-            sync
+            USERDATA_MB=3072
+            if [ -f /mnt/vita/android/userdata_mb.cfg ]; then
+                CFG_MB=$(head -n 1 /mnt/vita/android/userdata_mb.cfg 2>/dev/null | tr -dc '0-9')
+                if [ -n "${CFG_MB}" ] && [ "${CFG_MB}" -ge 1024 ] && [ "${CFG_MB}" -le 16384 ]; then
+                    USERDATA_MB="${CFG_MB}"
+                fi
+            fi
+            FSTYPE=$(awk '$2=="/mnt/vita"{print $3; exit}' /proc/mounts 2>/dev/null)
+            if [ "${USERDATA_MB}" -ge 4096 ] && { [ "${FSTYPE}" = "vfat" ] || [ "${FSTYPE}" = "msdos" ]; }; then
+                echo "WARN: FAT32 detected on /mnt/vita; clamping userdata.img from ${USERDATA_MB} MB to 3840 MB."
+                USERDATA_MB=3840
+            fi
+            MIN_AVAIL_MB=$((USERDATA_MB + 102))
+            CHUNKS=$(( (USERDATA_MB + 255) / 256 ))
+            if [ "${USERDATA_MB}" -eq 3840 ]; then
+                USERDATA_LABEL="3.75 GB"
+            else
+                USERDATA_LABEL="$((USERDATA_MB / 1024)) GB"
+            fi
+            AVAIL_MB=$(df -Pm /mnt/vita 2>/dev/null | awk 'NR==2 {print $4}')
+            if [ -n "${AVAIL_MB}" ] && [ "${AVAIL_MB}" -lt "${MIN_AVAIL_MB}" ]; then
+                echo "ERROR: Not enough free space on SD2Vita (${AVAIL_MB} MB free, need at least ${MIN_AVAIL_MB} MB for userdata.img)."
+                printf 'Low space: %s MB free (need %s MB)\n' "${AVAIL_MB}" "${MIN_AVAIL_MB}" > /dev/vita-splash.msg
+                DATA_ERR=1
+            else
+                printf 'Creating %s data storage (0%%)...\n' "${USERDATA_LABEL}" > /dev/vita-splash.msg
+                echo "Creating ${USERDATA_MB} MB journaled ext4 userdata.img..."
+                rm -f /mnt/vita/android/userdata.img /mnt/vita/android/.userdata_ext4
+                DD_OK=1
+                CHUNK=0
+                WRITTEN_MB=0
+                while [ "${CHUNK}" -lt "${CHUNKS}" ]; do
+                    REM_MB=$((USERDATA_MB - WRITTEN_MB))
+                    CNT=256
+                    if [ "${REM_MB}" -lt 256 ]; then
+                        CNT="${REM_MB}"
+                    fi
+                    if ! dd if=/dev/zero of=/mnt/vita/android/userdata.img bs=1M count="${CNT}" seek="${WRITTEN_MB}" conv=notrunc 2>/dev/null; then
+                        DD_OK=0
+                        break
+                    fi
+                    WRITTEN_MB=$((WRITTEN_MB + CNT))
+                    PCT=$(( (WRITTEN_MB * 100) / USERDATA_MB ))
+                    printf 'Creating %s data storage (%s%%)...\n' "${USERDATA_LABEL}" "${PCT}" > /dev/vita-splash.msg
+                    CHUNK=$((CHUNK + 1))
+                done
+                if [ "${DD_OK}" -eq 1 ]; then
+                    printf 'Formatting ext4 data storage...\n' > /dev/vita-splash.msg
+                fi
+                if [ "${DD_OK}" -eq 1 ] && \
+                   /sbin/mke2fs -t ext4 -j -F -O ^metadata_csum -L userdata /mnt/vita/android/userdata.img >/dev/null 2>&1; then
+                    touch /mnt/vita/android/.userdata_ext4
+                    sync
+                else
+                    echo "ERROR: Failed to create or format ${USERDATA_MB} MB userdata.img (check free space on SD2Vita)."
+                    printf 'Failed to create userdata.img (check space)\n' > /dev/vita-splash.msg
+                    rm -f /mnt/vita/android/userdata.img /mnt/vita/android/.userdata_ext4
+                    DATA_ERR=1
+                fi
+            fi
         else
             printf 'Preparing Android data storage...\n' > /dev/vita-splash.msg
             echo "Checking userdata.img (ext4)..."
@@ -173,34 +225,48 @@ if [ -f /mnt/vita/android/system.img ] && [ ! -f /mnt/vita/android/recovery.flag
             fi
         fi
 
-        if [ -f /mnt/vita/android/userdata.img ]; then
+        if [ "${DATA_ERR:-0}" -eq 0 ] && [ -f /mnt/vita/android/userdata.img ]; then
             mkdir -p /newroot/data
             mount -t ext4 -o rw,noatime,nodiratime,barrier=0,commit=60,data=writeback,loop /mnt/vita/android/userdata.img /newroot/data || \
-                echo "WARN: Failed to mount userdata.img"
+                { echo "ERROR: Failed to mount userdata.img"; DATA_ERR=1; }
         fi
 
-        if [ ! -f /mnt/vita/android/cache.img ] || [ ! -f /mnt/vita/android/.cache_ext4 ]; then
-            echo "Creating 64 MB journaled ext4 cache.img..."
-            rm -f /mnt/vita/android/cache.img
-            dd if=/dev/zero of=/mnt/vita/android/cache.img bs=1M count=64 2>/dev/null
-            /sbin/mke2fs -t ext4 -j -F -O ^metadata_csum -L cache /mnt/vita/android/cache.img >/dev/null 2>&1 || \
-                echo "WARN: mke2fs cache.img failed"
-            touch /mnt/vita/android/.cache_ext4
-            sync
-        else
-            /sbin/e2fsck -p /mnt/vita/android/cache.img >/dev/null 2>&1
-            if [ "$?" -ge 4 ]; then
-                /sbin/e2fsck -y /mnt/vita/android/cache.img >/dev/null 2>&1 || true
+        if [ "${DATA_ERR:-0}" -eq 0 ]; then
+            if [ ! -f /mnt/vita/android/cache.img ] || [ ! -f /mnt/vita/android/.cache_ext4 ]; then
+                AVAIL_MB=$(df -Pm /mnt/vita 2>/dev/null | awk 'NR==2 {print $4}')
+                if [ -n "${AVAIL_MB}" ] && [ "${AVAIL_MB}" -lt 100 ]; then
+                    echo "ERROR: Not enough free space on SD2Vita (${AVAIL_MB} MB free, need at least 100 MB for cache.img)."
+                    printf 'Low space: %s MB free (need 100 MB)\n' "${AVAIL_MB}" > /dev/vita-splash.msg
+                    DATA_ERR=1
+                else
+                    echo "Creating 64 MB journaled ext4 cache.img..."
+                    rm -f /mnt/vita/android/cache.img /mnt/vita/android/.cache_ext4
+                    if dd if=/dev/zero of=/mnt/vita/android/cache.img bs=1M count=64 2>/dev/null && \
+                       /sbin/mke2fs -t ext4 -j -F -O ^metadata_csum -L cache /mnt/vita/android/cache.img >/dev/null 2>&1; then
+                        touch /mnt/vita/android/.cache_ext4
+                        sync
+                    else
+                        echo "ERROR: Failed to create or format 64 MB cache.img."
+                        printf 'Failed to create cache.img (check space)\n' > /dev/vita-splash.msg
+                        rm -f /mnt/vita/android/cache.img /mnt/vita/android/.cache_ext4
+                        DATA_ERR=1
+                    fi
+                fi
+            else
+                /sbin/e2fsck -p /mnt/vita/android/cache.img >/dev/null 2>&1
+                if [ "$?" -ge 4 ]; then
+                    /sbin/e2fsck -y /mnt/vita/android/cache.img >/dev/null 2>&1 || true
+                fi
             fi
         fi
 
-        if [ -f /mnt/vita/android/cache.img ]; then
+        if [ "${DATA_ERR:-0}" -eq 0 ] && [ -f /mnt/vita/android/cache.img ]; then
             mkdir -p /newroot/cache
             mount -t ext4 -o rw,noatime,nodiratime,barrier=0,commit=60,data=writeback,loop /mnt/vita/android/cache.img /newroot/cache || \
                 echo "WARN: Failed to mount cache.img"
         fi
 
-        if [ -x /newroot/init ]; then
+        if [ "${DATA_ERR:-0}" -eq 0 ] && [ -x /newroot/init ]; then
             echo "Preparing Android init mounts..."
             mkdir -p /dev/socket
             [ -c /dev/null ] || mknod -m 666 /dev/null c 1 3
@@ -242,7 +308,17 @@ if [ -f /mnt/vita/android/system.img ] && [ ! -f /mnt/vita/android/recovery.flag
         fi
     fi
 else
-    echo "No /mnt/vita/android/system.img staged (or recovery.flag set)."
+    if [ -z "${VITA_MNT_DEV}" ]; then
+        echo "ERROR: No SD2Vita storage device detected. Sony Memory Cards are not yet supported in Linux 6.12."
+        printf 'SD2Vita not found (Sony MC unsupported)\n' > /dev/vita-splash.msg
+    elif [ -f /mnt/vita/android/recovery.flag ]; then
+        echo "recovery.flag is set; dropping to Stage-1 shell."
+        printf 'Recovery mode requested\n' > /dev/vita-splash.msg
+    else
+        echo "ERROR: Missing /mnt/vita/android/system.img on ${VITA_MNT_DEV}."
+        echo "Run Download OS in AndroidOnVita.vpk or copy system.img + vendor.img to ux0:android/."
+        printf 'Missing system.img on SD2Vita\n' > /dev/vita-splash.msg
+    fi
 fi
 
 printf 'EXIT\n' > /dev/vita-splash.msg
