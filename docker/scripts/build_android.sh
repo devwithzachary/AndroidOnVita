@@ -45,6 +45,22 @@ if [ ! -f "${FDROID_APK}" ]; then
     fi
 fi
 
+# Ensure official signed Aurora Store APK is staged for systemimage (gitignored *.apk)
+AURORA_APK="${BUILD_DIR}/device/sony/vita/prebuilt/aurorastore/AuroraStore.apk"
+if [ ! -f "${AURORA_APK}" ]; then
+    mkdir -p "$(dirname "${AURORA_APK}")"
+    AURORA_VC="$(curl -fsSL https://f-droid.org/api/v1/packages/com.aurora.store 2>/dev/null | sed -n 's/.*"suggestedVersionCode":\([0-9]*\).*/\1/p' | head -n 1 || true)"
+    [ -n "${AURORA_VC}" ] || AURORA_VC="76"
+    AURORA_URL="https://f-droid.org/repo/com.aurora.store_${AURORA_VC}.apk"
+    echo "Downloading official AuroraStore.apk (${AURORA_URL})..."
+    if ! curl -fsSL -o "${AURORA_APK}" "${AURORA_URL}"; then
+        if ! curl -fsSL -o "${AURORA_APK}" "https://f-droid.org/repo/com.aurora.store_76.apk"; then
+            echo "ERROR: Failed to download AuroraStore.apk and no local copy exists at ${AURORA_APK}"
+            exit 1
+        fi
+    fi
+fi
+
 cd "${LINEAGE_DIR}"
 set +u
 source build/envsetup.sh

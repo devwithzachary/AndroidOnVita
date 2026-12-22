@@ -162,10 +162,24 @@ if [ -f /mnt/vita/android/system.img ] && [ ! -f /mnt/vita/android/recovery.flag
                 printf 'Low space: %s MB free (need 3174 MB)\n' "${AVAIL_MB}" > /dev/vita-splash.msg
                 DATA_ERR=1
             else
-                printf 'Preparing Android data storage...\n' > /dev/vita-splash.msg
+                printf 'Creating 3 GB data storage (0%%)...\n' > /dev/vita-splash.msg
                 echo "Creating 3072 MB journaled ext4 userdata.img..."
                 rm -f /mnt/vita/android/userdata.img /mnt/vita/android/.userdata_ext4
-                if dd if=/dev/zero of=/mnt/vita/android/userdata.img bs=1M count=3072 2>/dev/null && \
+                DD_OK=1
+                CHUNK=0
+                while [ "${CHUNK}" -lt 12 ]; do
+                    PCT=$(( ((CHUNK + 1) * 100) / 12 ))
+                    if ! dd if=/dev/zero of=/mnt/vita/android/userdata.img bs=1M count=256 seek=$((CHUNK * 256)) conv=notrunc 2>/dev/null; then
+                        DD_OK=0
+                        break
+                    fi
+                    printf 'Creating 3 GB data storage (%s%%)...\n' "${PCT}" > /dev/vita-splash.msg
+                    CHUNK=$((CHUNK + 1))
+                done
+                if [ "${DD_OK}" -eq 1 ]; then
+                    printf 'Formatting ext4 data storage...\n' > /dev/vita-splash.msg
+                fi
+                if [ "${DD_OK}" -eq 1 ] && \
                    /sbin/mke2fs -t ext4 -j -F -O ^metadata_csum -L userdata /mnt/vita/android/userdata.img >/dev/null 2>&1; then
                     touch /mnt/vita/android/.userdata_ext4
                     sync

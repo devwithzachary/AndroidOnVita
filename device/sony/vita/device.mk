@@ -97,7 +97,23 @@ PRODUCT_PACKAGES += \
     lights.vita \
     android.hardware.drm@1.0-impl \
     android.hardware.drm@1.0-service \
-    FDroid
+    FDroid \
+    AuroraStore \
+    vndk_package \
+    libstagefright_soft_aacdec.vendor \
+    libstagefright_soft_aacenc.vendor \
+    libstagefright_soft_amrdec.vendor \
+    libstagefright_soft_avcdec.vendor \
+    libstagefright_soft_flacdec.vendor \
+    libstagefright_soft_g711dec.vendor \
+    libstagefright_soft_hevcdec.vendor \
+    libstagefright_soft_mp3dec.vendor \
+    libstagefright_soft_mpeg2dec.vendor \
+    libstagefright_soft_mpeg4dec.vendor \
+    libstagefright_soft_opusdec.vendor \
+    libstagefright_soft_rawdec.vendor \
+    libstagefright_soft_vorbisdec.vendor \
+    libstagefright_soft_vpxdec.vendor
 
 # Native TinyALSA Audio HAL (WM1803E + Kermit I2S / HDMI)
 PRODUCT_PACKAGES += \
@@ -117,7 +133,9 @@ PRODUCT_COPY_FILES += \
     frameworks/av/media/libstagefright/data/media_codecs_google_audio.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs_google_audio.xml \
     frameworks/av/media/libstagefright/data/media_codecs_google_video_le.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs_google_video_le.xml \
     $(LOCAL_PATH)/seccomp/mediaextractor.policy:$(TARGET_COPY_OUT_VENDOR)/etc/seccomp_policy/mediaextractor.policy \
-    $(LOCAL_PATH)/seccomp/mediacodec.policy:$(TARGET_COPY_OUT_VENDOR)/etc/seccomp_policy/mediacodec.policy
+    $(LOCAL_PATH)/seccomp/mediacodec.policy:$(TARGET_COPY_OUT_VENDOR)/etc/seccomp_policy/mediacodec.policy \
+    $(LOCAL_PATH)/cacerts/6187b673.0:system/etc/security/cacerts/6187b673.0 \
+    $(LOCAL_PATH)/cacerts/8794b4e3.0:system/etc/security/cacerts/8794b4e3.0
 
 # Wireless
 PRODUCT_PACKAGES += \
