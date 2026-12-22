@@ -505,15 +505,7 @@ void check_for_updates(void) {
         gui_wait_button_press(SCE_CTRL_CROSS | SCE_CTRL_CIRCLE | SCE_CTRL_START);
     } else {
         sceIoRemove(UPDATE_TEMP_VPK);
-        if (res == CURLE_WRITE_ERROR) {
-        sceIoRemove(tmp_path);
-        gui_draw_progress_modal("STORAGE FULL / WRITE ERROR", label, 0.0f, "Free up space on SD2Vita and retry.", "TAP SCREEN OR PRESS CROSS TO RETURN");
-        sceKernelDelayThread(400 * 1000);
-        gui_wait_button_press(SCE_CTRL_CROSS | SCE_CTRL_CIRCLE | SCE_CTRL_START);
-        return -1;
-    }
-
-    char err_msg[128];
+        char err_msg[128];
         snprintf(err_msg, sizeof(err_msg), "Download failed: %s (HTTP %ld)", curl_easy_strerror(res), http_code);
         gui_draw_progress_modal("DOWNLOAD FAILED", err_msg, 0.0f, "Please check connection and try again.", "TAP SCREEN OR PRESS CROSS TO RETURN");
         sceKernelDelayThread(500 * 1000);

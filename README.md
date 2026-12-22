@@ -53,8 +53,8 @@ A dedicated port of **Android 8.1 Oreo (Go Edition)** for hacked PlayStation Vit
 | **Wi-Fi (Marvell SD8787)** | Working (`mwifiex_sdio` + Wi-Fi ADB on port `5555`) | `v0.1.0` |
 | **Audio (`WM1803E` Speakers + 3.5mm Jack)** | HAL active (`audio.primary.vita`); `OMX` codec manifest entry for OGG/UI sounds next | `v0.2.0` |
 | **Battery & Charger Telemetry** | Working (Syscon fuel gauge `%`, voltage, temp, charging state) | `v0.1.0` |
-| **Display Sleep & Lights** | Working on Vita 1000 OLED (sleep/wake + PS LED); Vita 2000 I2C1 `0x64` PWM implemented | `v0.3.0` Vita 2000 validation |
-| **PlayStation TV (HDMI + USB + Ethernet)** | Kernel/DTB ready; Android validation & controller-only UX pending | `v0.3.0` |
+| **Display Sleep & Lights** | Working on Vita 1000 OLED (sleep/wake + PS LED); Vita 2000 I2C1 `0x64` PWM implemented | `v0.9.0` Vita 2000 validation |
+| **PlayStation TV (HDMI + USB + Ethernet)** | Kernel/DTB ready; Android validation & controller-only UX pending | `v0.9.0` |
 | **Bluetooth Audio & Controllers** | Deferred (SD8787 `btmrvl_sdio` coexistence) | `v0.3.0` |
 | **Wired USB ADB / MTP & 6-Axis IMU** | Planned (`LinuxOnVita v2.1.0` dependency) | `v0.4.0` |
 | **Hardware H.264 Video Decode** | Planned (`LinuxOnVita v2.2.0` Venezia DSP dependency) | `v0.5.0` |

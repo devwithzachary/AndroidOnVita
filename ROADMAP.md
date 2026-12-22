@@ -12,11 +12,12 @@ This roadmap tracks completed bring-up work and the release plan from **`v0.1.0`
 
 ```mermaid
 flowchart LR
-    V01["v0.1.0 (Released)\nAndroid 8.1 Go + Zero-Copy\nCDRAM PRIME + F-Droid"] --> V02["v0.2.0\nKernel Perf + 500MHz/BUS\nUI Polish & OMX Codecs"]
-    V02 --> V03["v0.3.0\nVita 2000, PSTV\n& Bluetooth HAL"]
+    V01["v0.1.0 (Released)\nAndroid 8.1 Go + Zero-Copy\nCDRAM PRIME + F-Droid"] --> V02["v0.2.0\nKernel Perf + 500MHz/BUS\nUI Polish, OMX & Aurora Store"]
+    V02 --> V03["v0.3.0\nBluetooth, Shared Storage\n& Everyday Usability"]
     V03 --> V04["v0.4.0\nUSB ADB/MTP, IMU Sensors\n& VitaSettings"]
-    V04 --> V05["v0.5.0\nH.264 Hardware Decode\n& Deep Sleep"]
-    V05 --> V10["v1.0.0 (Stable)\nSELinux Enforcing, Signing\n& Recovery Menu"]
+    V04 --> V05["v0.5.0\nH.264 Decode, Deep Sleep\n& Thermal/Battery Safety"]
+    V05 --> V09["v0.9.0\nVita 2000 Slim, PSTV\n& Pre-1.0 Cleanup"]
+    V09 --> V10["v1.0.0 (Stable)\nSELinux Enforcing, Signing\n& Recovery Menu"]
 ```
 
 ---
@@ -38,10 +39,11 @@ flowchart LR
 
 | Version | Status | Focus | Key `LinuxOnVita` Dependency |
 | :--- | :--- | :--- | :--- |
-| **`v0.2.0`** | **Next** | Shared kernel perf/latency overhaul, `222 MHz` BUS & opt-in `500 MHz` CPU, UI glitch fixes, `OMX` codecs, `lmkd` tuning, configurable `userdata.img`, SHA-256 VPK verification | `LinuxOnVita v2.1.0` kernel perf/overclock baseline (CPU `500 MHz`, `222 MHz` BUS, `PREEMPT`, `HRTIMERS`, MGLRU) |
-| **`v0.3.0`** | Planned | Vita 2000 LCD validation, PSTV HDMI/USB/Ethernet validation, Bluetooth audio & controllers | `LinuxOnVita v2.0.0` (`btmrvl_sdio` SD8787 coexistence) |
-| **`v0.4.0`** | Planned | Wired USB ADB & MTP, 6-axis IMU/compass sensors HAL, `VitaSettings` app | `LinuxOnVita v2.1.0` (USB Gadget + `SceMotion` IMU) |
-| **`v0.5.0`** | Planned | Hardware H.264 video decode (`OMX` over `v4l2_m2m`), full `PM_SUSPEND_MEM` deep sleep | `LinuxOnVita v2.2.0` (Toshiba Venezia H.264 DSP) |
+| **`v0.2.0`** | **Next** | Shared kernel perf/latency overhaul, `222 MHz` BUS & opt-in `500 MHz` CPU, UI glitch fixes, `OMX` codecs, **Aurora Store**, CA certs/WebView, first-boot UX, service trimming, `lmkd` tuning, configurable `userdata.img`, SHA-256 VPK verification | `LinuxOnVita v2.1.0` kernel perf/overclock baseline (CPU `500 MHz`, `222 MHz` BUS, `PREEMPT`, `HRTIMERS`, MGLRU) |
+| **`v0.3.0`** | Planned | Bluetooth audio & controllers, shared `ux0:` transfer folder, clean Reboot-to-VitaOS, one-tap diagnostics export | `LinuxOnVita v2.0.0` (`btmrvl_sdio` SD8787 coexistence) |
+| **`v0.4.0`** | Planned | Wired USB ADB & MTP, 6-axis IMU/compass sensors HAL, `VitaSettings` app, virtual cursor & rear touchpad polish | `LinuxOnVita v2.1.0` (USB Gadget + `SceMotion` IMU) |
+| **`v0.5.0`** | Planned | Hardware H.264 video decode (`OMX` over `v4l2_m2m`), full `PM_SUSPEND_MEM` deep sleep, thermal & low-battery safeguards | `LinuxOnVita v2.2.0` (Toshiba Venezia H.264 DSP) |
+| **`v0.9.0`** | Planned | PS Vita 2000 (Slim LCD) & PlayStation TV (PSTV) validation, cross-model QA, and pre-1.0 cleanup | `LinuxOnVita v2.0.0+` (Vita 2000 PWM & PSTV HDMI/USB/Ethernet) |
 | **`v1.0.0`** | Planned | SELinux enforcing, release signing keys, secure ADB toggle, `L + R` recovery menu, optional `MSIF`/camera/`DMAC` | `LinuxOnVita v2.3.0` (`MSIF`, `SceCamera`, `DMAC`, OLED calibration) |
 
 ---
@@ -52,23 +54,35 @@ flowchart LR
 - **`222 MHz` System BUS & opt-in `500 MHz` CPU overclock**: Pull in `LinuxOnVita v2.1.0`'s verified `222 MHz` System BUS clock and opt-in `500 MHz` (+12.5%) CPU operating point (and wire `500 MHz` into `power.vita` / future `VitaSettings`).
 - **Graphics glitch fixes**: Track down and resolve remaining rendering artifacts introduced by HWUI hardware layers and zero-copy CDRAM `DRM_PRIME` buffers (Quick Settings, transitions, dialogs).
 - **`OMX` media codec registration**: Declare `android.hardware.media.omx@1.0` (`IOmx` / `IOmxStore`) in `device/sony/vita/manifest.xml` so `OMX.google.*` decoders work for OGG ringtones, UI click sounds, and local media playback.
+- **Aurora Store pre-installed (de-Googled Play Store access)**: Bundle **Aurora Store** (`com.aurora.store`, FOSS client) alongside F-Droid so users can browse and install compatible `armeabi-v7a` Android 8.1 Play Store apps anonymously without Google Mobile Services.
+- **Updated CA root certificates & WebView baseline**: Refresh system root CAs (including `ISRG Root X1`/`X2`) and bundle an updated `armeabi-v7a` Android 8.1-compatible WebView (up to Chromium 138) to prevent HTTPS errors in Aurora Store, F-Droid, and embedded web views.
+- **Smoother first-boot UX & `userdata.img` progress**: Show a live Stage-1 splash progress bar while creating `userdata.img`, streamline the Setup Wizard by skipping unused phone/SIM/Emergency Call steps, and optionally seed Wi-Fi settings from `wpa_supplicant.conf`.
+- **Trim unused telephony & background services**: Strip remaining phone/SMS/NFC/printing/live-wallpaper/dream services to free LPDDR2 RAM and idle CPU on the 444 MHz Cortex-A9.
 - **Memory & frame-time tuning**: Tune `lmkd` / `vmpressure` thresholds and keep profiling `dumpsys gfxinfo` across Launcher, SystemUI, Settings, and F-Droid to minimize jank and background reloads on 512 MB RAM.
-- **Configurable `userdata.img` sizing & checksum verification**: Replace the fixed `2 GB` creation default with a `2 GB` / `4 GB` / `8 GB` picker in `AndroidOnVita.vpk` (respecting FAT32 `< 4 GB` limits) and verify downloaded `.sha256` checksums automatically.
+- **Configurable `userdata.img` sizing & atomic checksum-verified upgrades**: Replace the fixed `2 GB` creation default with a `2 GB` / `4 GB` / `8 GB` picker in `AndroidOnVita.vpk` (respecting FAT32 `< 4 GB` limits) and verify `.sha256` checksums automatically during `system.img`/`vendor.img` downloads and in-place updates.
 - **Storage validation & Sony Memory Card gating (`v0.2.0-ALPHA1`)**: Enforce `3.0 GB+` free space before install, OS download, and boot (including Stage-1 `initramfs` `df` checks and clean failure handling), block official Sony Memory Cards (`xmc0:` and detected non-SD2Vita `ux0:`/`uma0:`) and internal flash (`ur0:`/`imc0:`) until Linux MSIF lands in `LinuxOnVita v2.3.0`, and route the Setup Wizard Finish step directly to **Download OS** when `system.img`/`vendor.img` are missing.
 
-### `v0.3.0` - Multi-Model Validation (Vita 2000 & PSTV) & Bluetooth
-- **PS Vita 2000 (Slim LCD)**: Verify runtime I2C1 `0x64` PWM brightness slider behavior on physical hardware and confirm PS Vita 1000 (OLED) and PSTV hide/ignore PWM brightness controls.
-- **PlayStation TV (PSTV)**: Validate 1280x720p60 HDMI (`ADV7533`), HDMI digital audio, rear USB-A host HID/gamepads, `RTL8152` Ethernet, AC-powered / no-battery telemetry, and controller-only navigation.
+### `v0.3.0` - Bluetooth Audio, Controllers & Everyday Usability
 - **Bluetooth audio & controllers**: Resolve SD8787 `btmrvl_sdio` + `mwifiex_sdio` coexistence and enable Android Bluetooth (`bluetooth.default` + `android.hardware.bluetooth@1.0`) for wireless headphones and DualShock/HID controllers.
+- **Shared `ux0:` transfer folder**: Expose `ux0:android/shared/` inside Android `/sdcard/` so users can transfer APKs, ROMs, and media via VitaShell or PC USB without needing Wi-Fi ADB or MTP.
+- **Clean "Reboot to VitaOS" & safe shutdown**: Ensure the Android power menu and quick-reboot action flush `userdata.img`/`cache.img` cleanly via `sync` before resetting to avoid `ext4` recovery checks.
+- **One-tap diagnostics export**: Add a simple helper to bundle `dmesg`, `logcat`, and `boot_diag.log` into `ux0:android/logs/` for easy tester bug reports.
 
 ### `v0.4.0` - Wired USB ADB/MTP, Motion Sensors & `VitaSettings`
 - **Wired USB ADB & MTP**: Wire `LinuxOnVita v2.1.0` USB 2.0 Gadget (`ConfigFS` with `FunctionFS` / `CONFIG_USB_CONFIGFS_F_FS`) into Android USB modes for cable-based ADB debugging and MTP PC file transfer.
 - **Motion sensors HAL (`sensors.vita`)**: Expose `LinuxOnVita v2.1.0` 6-axis `SceMotion` IMU + 3-axis compass (`IIO` / `evdev`) to Android for tilt/gyro games, compass, and optional auto-rotate.
 - **`VitaSettings` system app**: Provide a lightweight device-settings app for CPU/power profiles (`111-500 MHz`), PS button LED behavior, rear touchpad mode, model-specific display options, and safe Reboot-to-VitaOS.
+- **Handheld controls polish (virtual cursor & rear touchpad)**: Add an optional right-stick virtual mouse cursor and rear touchpad scroll/disable toggle (e.g. `Select + L/R` and `VitaSettings`) for portrait-designed or tiny-button Android apps.
 
-### `v0.5.0` - Hardware H.264 Video & Full `PM_SUSPEND_MEM` Deep Sleep
+### `v0.5.0` - Hardware H.264 Video, Deep Sleep & Power Safety
 - **Hardware H.264 decoding**: Integrate `LinuxOnVita v2.2.0` Toshiba Venezia `v4l2_m2m` (`/dev/video0`) into an Android `OMX` component for low-CPU 544p60/720p60 playback in video apps, WebView, and Moonlight.
 - **True `PM_SUSPEND_MEM` standby**: Connect Android suspend/resume cleanly to kernel `PM_SUSPEND_MEM` (beyond panel `sleep_mode` blanking) for multi-day standby battery life and clean critical-battery shutdown.
+- **Thermal & critical-battery safeguards**: Add automatic CPU thermal throttling under high Syscon temperatures and automatic clean `sync` + shutdown below `3%` battery to prevent `userdata.img` corruption.
+
+### `v0.9.0` - Multi-Model Validation (PS Vita 2000 & PSTV) & Pre-1.0 Cleanup
+- **PS Vita 2000 (Slim LCD)**: Verify runtime I2C1 `0x64` PWM brightness slider behavior on physical hardware and confirm PS Vita 1000 (OLED) and PSTV hide/ignore PWM brightness controls.
+- **PlayStation TV (PSTV)**: Validate 1280x720p60 HDMI (`ADV7533`), HDMI digital audio, rear USB-A host HID/gamepads, `RTL8152` Ethernet, AC-powered / no-battery telemetry, and controller-only navigation.
+- **Cross-model cleanup & regression pass**: Run the automated 10-app benchmark and bug-scan suite across PS Vita 1000 (OLED), PS Vita 2000 (Slim LCD), and PSTV (HDMI), remove leftover bring-up scaffolding, and close out final stability regressions before `v1.0.0`.
 
 ### `v1.0.0` - Stable Release Hardening
 - **SELinux enforcing**: Collect `audit2allow` policies from hardware testing in `device/sony/vita/sepolicy/` and transition from `androidboot.selinux=permissive` to `enforcing`.
