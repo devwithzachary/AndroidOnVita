@@ -65,6 +65,11 @@ ABI="$("${ADB}" -s "${SERIAL}" shell getprop ro.product.cpu.abi | tr -d '\r')"
 SDK="$("${ADB}" -s "${SERIAL}" shell getprop ro.build.version.sdk | tr -d '\r')"
 MODEL="$("${ADB}" -s "${SERIAL}" shell getprop ro.product.model | tr -d '\r')"
 echo "Connected: model=${MODEL}, abi=${ABI}, sdk=${SDK}"
+"${ADB}" -s "${SERIAL}" shell df -h /data 2>/dev/null || true
+
+# Keep screen awake so the 5-minute sleep timeout does not drop Wi-Fi ADB mid-install
+"${ADB}" -s "${SERIAL}" shell "svc power stayon true; input keyevent KEYCODE_WAKEUP" >/dev/null 2>&1 || true
+trap '"${ADB}" -s "${SERIAL}" shell "svc power stayon false" >/dev/null 2>&1 || true' EXIT
 
 if [[ "${ABI}" != "armeabi-v7a" ]]; then
     echo "WARNING: Expected armeabi-v7a device, got ${ABI}." >&2
@@ -94,6 +99,12 @@ while IFS=$'\t' read -r NAME PKG FILE; do
         SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
         continue
     fi
+
+    if ! "${ADB}" -s "${SERIAL}" get-state >/dev/null 2>&1; then
+        "${ADB}" connect "${SERIAL}" >/dev/null 2>&1 || true
+        "${ADB}" -s "${SERIAL}" wait-for-device || true
+    fi
+    "${ADB}" -s "${SERIAL}" shell "input keyevent KEYCODE_WAKEUP" >/dev/null 2>&1 || true
 
     echo "[INSTALL] ${NAME} (${PKG}) from ${FILE}..."
     if "${ADB}" -s "${SERIAL}" install -r -g "${APK_PATH}"; then

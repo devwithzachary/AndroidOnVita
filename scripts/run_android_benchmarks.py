@@ -521,35 +521,39 @@ def main() -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     print(f"=== AndroidOnVita Benchmark Run: {out_dir} ===")
-    print("Phase 1: Collecting system telemetry...")
-    telemetry = collect_telemetry(client)
+    client.shell("svc power stayon true; input keyevent KEYCODE_WAKEUP")
+    try:
+        print("Phase 1: Collecting system telemetry...")
+        telemetry = collect_telemetry(client)
 
-    print("Phase 2: Running CPU and storage microbenchmarks...")
-    microbenchmarks = run_microbenchmarks(client)
+        print("Phase 2: Running CPU and storage microbenchmarks...")
+        microbenchmarks = run_microbenchmarks(client)
 
-    print("Phase 3: Benchmarking SystemUI and Launcher...")
-    launcher_pkg = detect_launcher_pkg(client)
-    system_ui = bench_system_ui(client, launcher_pkg)
+        print("Phase 3: Benchmarking SystemUI and Launcher...")
+        launcher_pkg = detect_launcher_pkg(client)
+        system_ui = bench_system_ui(client, launcher_pkg)
 
-    app_results = []
-    if not args.skip_apps:
-        print("Phase 4: Running automated app launch and bug scan...")
-        installed_raw = client.shell("pm list packages")
-        installed = {line.replace("package:", "").strip() for line in installed_raw.splitlines() if line.strip()}
+        app_results = []
+        if not args.skip_apps:
+            print("Phase 4: Running automated app launch and bug scan...")
+            installed_raw = client.shell("pm list packages")
+            installed = {line.replace("package:", "").strip() for line in installed_raw.splitlines() if line.strip()}
 
-        candidates = list(BUILTIN_APPS)
-        if MANIFEST_PATH.is_file():
-            manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
-            candidates.extend(manifest.get("apps", []))
+            candidates = list(BUILTIN_APPS)
+            if MANIFEST_PATH.is_file():
+                manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+                candidates.extend(manifest.get("apps", []))
 
-        for app in candidates:
-            if app["package"] in installed:
-                app_results.append(bench_app(client, app, out_dir, args.screenshots))
-            else:
-                print(f"  [SKIP] {app['name']} ({app['package']}) not installed")
+            for app in candidates:
+                if app["package"] in installed:
+                    app_results.append(bench_app(client, app, out_dir, args.screenshots))
+                else:
+                    print(f"  [SKIP] {app['name']} ({app['package']}) not installed")
 
-    print("Phase 5: Scanning dmesg and writing report...")
-    dmesg_findings = scan_dmesg(client, out_dir)
+        print("Phase 5: Scanning dmesg and writing report...")
+        dmesg_findings = scan_dmesg(client, out_dir)
+    finally:
+        client.shell("svc power stayon false")
 
     metrics = {
         "timestamp": stamp,

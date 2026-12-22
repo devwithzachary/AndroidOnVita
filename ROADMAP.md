@@ -13,7 +13,7 @@ This roadmap tracks completed bring-up work and the release plan from **`v0.1.0`
 ```mermaid
 flowchart LR
     V01["v0.1.0 (Released)\nAndroid 8.1 Go + Zero-Copy\nCDRAM PRIME + F-Droid"] --> V02["v0.2.0\nKernel Perf + 500MHz/BUS\nUI Polish, OMX & Aurora Store"]
-    V02 --> V03["v0.3.0\nBluetooth, Shared Storage\n& Everyday Usability"]
+    V02 --> V03["v0.3.0\nBluetooth, Pre-Installed Apps\n& Starter Pack"]
     V03 --> V04["v0.4.0\nUSB ADB/MTP, IMU Sensors\n& VitaSettings"]
     V04 --> V05["v0.5.0\nH.264 Decode, Deep Sleep\n& Thermal/Battery Safety"]
     V05 --> V09["v0.9.0\nVita 2000 Slim, PSTV\n& Pre-1.0 Cleanup"]
@@ -40,7 +40,7 @@ flowchart LR
 | Version | Status | Focus | Key `LinuxOnVita` Dependency |
 | :--- | :--- | :--- | :--- |
 | **`v0.2.0`** | **Next** | Shared kernel perf/latency overhaul, `222 MHz` BUS & opt-in `500 MHz` CPU, UI glitch fixes, `OMX` codecs, **Aurora Store**, CA certs/WebView, first-boot UX, service trimming, `lmkd` tuning, configurable `userdata.img`, SHA-256 VPK verification | `LinuxOnVita v2.1.0` kernel perf/overclock baseline (CPU `500 MHz`, `222 MHz` BUS, `PREEMPT`, `HRTIMERS`, MGLRU) |
-| **`v0.3.0`** | Planned | Bluetooth audio & controllers, shared `ux0:` transfer folder, clean Reboot-to-VitaOS, one-tap diagnostics export | `LinuxOnVita v2.0.0` (`btmrvl_sdio` SD8787 coexistence) |
+| **`v0.3.0`** | Planned | Bluetooth audio & controllers, NewPipe & Moonlight pre-installed, optional Starter Apps Pack, shared `ux0:` transfer folder, clean Reboot-to-VitaOS, one-tap diagnostics export | `LinuxOnVita v2.0.0` (`btmrvl_sdio` SD8787 coexistence) |
 | **`v0.4.0`** | Planned | Wired USB ADB & MTP, 6-axis IMU/compass sensors HAL, `VitaSettings` app, virtual cursor & rear touchpad polish | `LinuxOnVita v2.1.0` (USB Gadget + `SceMotion` IMU) |
 | **`v0.5.0`** | Planned | Hardware H.264 video decode (`OMX` over `v4l2_m2m`), full `PM_SUSPEND_MEM` deep sleep, thermal & low-battery safeguards | `LinuxOnVita v2.2.0` (Toshiba Venezia H.264 DSP) |
 | **`v0.9.0`** | Planned | PS Vita 2000 (Slim LCD) & PlayStation TV (PSTV) validation, cross-model QA, and pre-1.0 cleanup | `LinuxOnVita v2.0.0+` (Vita 2000 PWM & PSTV HDMI/USB/Ethernet) |
@@ -64,6 +64,8 @@ flowchart LR
 
 ### `v0.3.0` - Bluetooth Audio, Controllers & Everyday Usability
 - **Bluetooth audio & controllers**: Resolve SD8787 `btmrvl_sdio` + `mwifiex_sdio` coexistence and enable Android Bluetooth (`bluetooth.default` + `android.hardware.bluetooth@1.0`) for wireless headphones and DualShock/HID controllers.
+- **Pre-installed media & streaming essentials (NewPipe + Moonlight)**: Bake **NewPipe** (`org.schabi.newpipe`, ~16 MB) and **Moonlight** (`com.limelight`, ~10 MB) into `system.img` alongside F-Droid and Aurora Store (auto-fetched during `docker/scripts/build_android.sh`) so YouTube playback and PC game streaming work out of the box.
+- **Optional Starter Apps Pack (`vita-starter-pack.tar.gz`)**: Build an optional first-boot `/data` auto-install archive (following the same opt-in pattern as `microg-addon.tar.gz`, downloadable/toggleable in `AndroidOnVita.vpk` or copied to `ux0:android/`) bundling larger open-source apps (**RetroArch 32-bit**, **VLC**, **Fennec**, **Termux**) so `system.img` stays lean and pack apps can be updated or uninstalled normally.
 - **Shared `ux0:` transfer folder**: Expose `ux0:android/shared/` inside Android `/sdcard/` so users can transfer APKs, ROMs, and media via VitaShell or PC USB without needing Wi-Fi ADB or MTP.
 - **Clean "Reboot to VitaOS" & safe shutdown**: Ensure the Android power menu and quick-reboot action flush `userdata.img`/`cache.img` cleanly via `sync` before resetting to avoid `ext4` recovery checks.
 - **One-tap diagnostics export**: Add a simple helper to bundle `dmesg`, `logcat`, and `boot_diag.log` into `ux0:android/logs/` for easy tester bug reports.
