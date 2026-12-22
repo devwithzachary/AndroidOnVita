@@ -1149,13 +1149,11 @@ VITA_GL_EXPORT EGLImageKHR eglCreateImageKHR(EGLDisplay dpy, EGLContext ctx, EGL
         return EGL_NO_IMAGE_KHR;
     }
 
-    const bool isRgb565 = (anb->format == HAL_PIXEL_FORMAT_RGB_565);
-    const uint32_t srcBpp = isRgb565 ? 2U : 4U;
-    const uint32_t dstBpp = isRgb565 ? 4U : srcBpp;
+    const uint32_t bpp = (anb->format == HAL_PIXEL_FORMAT_RGB_565) ? 2U : 4U;
     const uint32_t w = static_cast<uint32_t>(anb->width);
     const uint32_t h = static_cast<uint32_t>(anb->height);
 
-    if (!isRgb565 && (hnd->flags & private_handle_t::PRIV_FLAGS_VITA_PRIME) != 0) {
+    if ((hnd->flags & private_handle_t::PRIV_FLAGS_VITA_PRIME) != 0) {
         const uint32_t primeHandle = acquirePrimeHandle(hnd->fd);
         if (primeHandle != 0U) {
             auto* img = new vita_egl_image();
@@ -1165,7 +1163,7 @@ VITA_GL_EXPORT EGLImageKHR eglCreateImageKHR(EGLDisplay dpy, EGLContext ctx, EGL
             img->gem_handle = primeHandle;
             img->width = w;
             img->height = h;
-            img->stride = static_cast<uint32_t>(anb->stride) * srcBpp;
+            img->stride = static_cast<uint32_t>(anb->stride) * bpp;
             img->offset = 0U;
             img->owns_handle = 1;
             img->bo_size = static_cast<uint64_t>(hnd->size);
@@ -1176,7 +1174,9 @@ VITA_GL_EXPORT EGLImageKHR eglCreateImageKHR(EGLDisplay dpy, EGLContext ctx, EGL
             img->native_format = anb->format;
             img->gpu_written = 0;
             img->is_prime = 1;
-            if (anb->format == HAL_PIXEL_FORMAT_BGRA_8888) {
+            if (anb->format == HAL_PIXEL_FORMAT_RGB_565) {
+                img->hw_fmt = VITA_PTLA_FMT_RGB565;
+            } else if (anb->format == HAL_PIXEL_FORMAT_BGRA_8888) {
                 img->hw_fmt = VITA_PTLA_FMT_ARGB8888;
             } else {
                 img->hw_fmt = VITA_TEX_FMT_ABGR8888;
@@ -1186,7 +1186,7 @@ VITA_GL_EXPORT EGLImageKHR eglCreateImageKHR(EGLDisplay dpy, EGLContext ctx, EGL
         }
     }
 
-    const uint32_t texStride = alignUp(w * dstBpp, isRgb565 ? 64U : 16U);
+    const uint32_t texStride = alignUp(w * bpp, 16U);
     const uint64_t bytes = static_cast<uint64_t>(texStride) * static_cast<uint64_t>(h);
 
     struct drm_vita_gem_create gem{};
@@ -1209,30 +1209,10 @@ VITA_GL_EXPORT EGLImageKHR eglCreateImageKHR(EGLDisplay dpy, EGLContext ctx, EGL
     if (srcMap != MAP_FAILED && dstMap != MAP_FAILED) {
         const uint8_t* srcBytes = static_cast<const uint8_t*>(srcMap);
         uint8_t* dstBytes = static_cast<uint8_t*>(dstMap);
-        const uint32_t srcStride = static_cast<uint32_t>(anb->stride) * srcBpp;
-        if (isRgb565) {
-            for (uint32_t y = 0; y < h; ++y) {
-                const uint16_t* srow = reinterpret_cast<const uint16_t*>(srcBytes + y * srcStride);
-                uint8_t* drow = dstBytes + y * texStride;
-                for (uint32_t x = 0; x < w; ++x) {
-                    const uint16_t p = srow[x];
-                    uint8_t r = static_cast<uint8_t>((p >> 11) & 0x1FU);
-                    uint8_t g = static_cast<uint8_t>((p >> 5) & 0x3FU);
-                    uint8_t b = static_cast<uint8_t>(p & 0x1FU);
-                    r = static_cast<uint8_t>((r << 3) | (r >> 2));
-                    g = static_cast<uint8_t>((g << 2) | (g >> 4));
-                    b = static_cast<uint8_t>((b << 3) | (b >> 2));
-                    drow[x * 4U + 0U] = r;
-                    drow[x * 4U + 1U] = g;
-                    drow[x * 4U + 2U] = b;
-                    drow[x * 4U + 3U] = 255U;
-                }
-            }
-        } else {
-            const uint32_t rowBytes = w * dstBpp;
-            for (uint32_t y = 0; y < h; ++y) {
-                memcpy(dstBytes + y * texStride, srcBytes + y * srcStride, rowBytes);
-            }
+        const uint32_t srcStride = static_cast<uint32_t>(anb->stride) * bpp;
+        const uint32_t rowBytes = w * bpp;
+        for (uint32_t y = 0; y < h; ++y) {
+            memcpy(dstBytes + y * texStride, srcBytes + y * srcStride, rowBytes);
         }
     }
     if (srcMap != MAP_FAILED) munmap(srcMap, static_cast<size_t>(hnd->size));
@@ -1254,8 +1234,8 @@ VITA_GL_EXPORT EGLImageKHR eglCreateImageKHR(EGLDisplay dpy, EGLContext ctx, EGL
     img->native_stride_px = static_cast<uint32_t>(anb->stride);
     img->native_format = anb->format;
     img->gpu_written = 0;
-    if (isRgb565) {
-        img->hw_fmt = VITA_TEX_FMT_ABGR8888;
+    if (anb->format == HAL_PIXEL_FORMAT_RGB_565) {
+        img->hw_fmt = VITA_PTLA_FMT_RGB565;
     } else if (anb->format == HAL_PIXEL_FORMAT_BGRA_8888) {
         img->hw_fmt = VITA_PTLA_FMT_ARGB8888;
     } else {
