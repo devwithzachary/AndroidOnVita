@@ -156,24 +156,50 @@ if [ -f /mnt/vita/android/system.img ] && [ ! -f /mnt/vita/android/recovery.flag
         fi
 
         if [ ! -f /mnt/vita/android/userdata.img ] || [ ! -f /mnt/vita/android/.userdata_ext4 ]; then
+            USERDATA_MB=3072
+            if [ -f /mnt/vita/android/userdata_mb.cfg ]; then
+                CFG_MB=$(head -n 1 /mnt/vita/android/userdata_mb.cfg 2>/dev/null | tr -dc '0-9')
+                if [ -n "${CFG_MB}" ] && [ "${CFG_MB}" -ge 1024 ] && [ "${CFG_MB}" -le 16384 ]; then
+                    USERDATA_MB="${CFG_MB}"
+                fi
+            fi
+            FSTYPE=$(awk '$2=="/mnt/vita"{print $3; exit}' /proc/mounts 2>/dev/null)
+            if [ "${USERDATA_MB}" -ge 4096 ] && { [ "${FSTYPE}" = "vfat" ] || [ "${FSTYPE}" = "msdos" ]; }; then
+                echo "WARN: FAT32 detected on /mnt/vita; clamping userdata.img from ${USERDATA_MB} MB to 3840 MB."
+                USERDATA_MB=3840
+            fi
+            MIN_AVAIL_MB=$((USERDATA_MB + 102))
+            CHUNKS=$(( (USERDATA_MB + 255) / 256 ))
+            if [ "${USERDATA_MB}" -eq 3840 ]; then
+                USERDATA_LABEL="3.75 GB"
+            else
+                USERDATA_LABEL="$((USERDATA_MB / 1024)) GB"
+            fi
             AVAIL_MB=$(df -Pm /mnt/vita 2>/dev/null | awk 'NR==2 {print $4}')
-            if [ -n "${AVAIL_MB}" ] && [ "${AVAIL_MB}" -lt 3174 ]; then
-                echo "ERROR: Not enough free space on SD2Vita (${AVAIL_MB} MB free, need at least 3174 MB for userdata.img)."
-                printf 'Low space: %s MB free (need 3174 MB)\n' "${AVAIL_MB}" > /dev/vita-splash.msg
+            if [ -n "${AVAIL_MB}" ] && [ "${AVAIL_MB}" -lt "${MIN_AVAIL_MB}" ]; then
+                echo "ERROR: Not enough free space on SD2Vita (${AVAIL_MB} MB free, need at least ${MIN_AVAIL_MB} MB for userdata.img)."
+                printf 'Low space: %s MB free (need %s MB)\n' "${AVAIL_MB}" "${MIN_AVAIL_MB}" > /dev/vita-splash.msg
                 DATA_ERR=1
             else
-                printf 'Creating 3 GB data storage (0%%)...\n' > /dev/vita-splash.msg
-                echo "Creating 3072 MB journaled ext4 userdata.img..."
+                printf 'Creating %s data storage (0%%)...\n' "${USERDATA_LABEL}" > /dev/vita-splash.msg
+                echo "Creating ${USERDATA_MB} MB journaled ext4 userdata.img..."
                 rm -f /mnt/vita/android/userdata.img /mnt/vita/android/.userdata_ext4
                 DD_OK=1
                 CHUNK=0
-                while [ "${CHUNK}" -lt 12 ]; do
-                    PCT=$(( ((CHUNK + 1) * 100) / 12 ))
-                    if ! dd if=/dev/zero of=/mnt/vita/android/userdata.img bs=1M count=256 seek=$((CHUNK * 256)) conv=notrunc 2>/dev/null; then
+                WRITTEN_MB=0
+                while [ "${CHUNK}" -lt "${CHUNKS}" ]; do
+                    REM_MB=$((USERDATA_MB - WRITTEN_MB))
+                    CNT=256
+                    if [ "${REM_MB}" -lt 256 ]; then
+                        CNT="${REM_MB}"
+                    fi
+                    if ! dd if=/dev/zero of=/mnt/vita/android/userdata.img bs=1M count="${CNT}" seek="${WRITTEN_MB}" conv=notrunc 2>/dev/null; then
                         DD_OK=0
                         break
                     fi
-                    printf 'Creating 3 GB data storage (%s%%)...\n' "${PCT}" > /dev/vita-splash.msg
+                    WRITTEN_MB=$((WRITTEN_MB + CNT))
+                    PCT=$(( (WRITTEN_MB * 100) / USERDATA_MB ))
+                    printf 'Creating %s data storage (%s%%)...\n' "${USERDATA_LABEL}" "${PCT}" > /dev/vita-splash.msg
                     CHUNK=$((CHUNK + 1))
                 done
                 if [ "${DD_OK}" -eq 1 ]; then
@@ -184,7 +210,7 @@ if [ -f /mnt/vita/android/system.img ] && [ ! -f /mnt/vita/android/recovery.flag
                     touch /mnt/vita/android/.userdata_ext4
                     sync
                 else
-                    echo "ERROR: Failed to create or format 3072 MB userdata.img (check free space on SD2Vita)."
+                    echo "ERROR: Failed to create or format ${USERDATA_MB} MB userdata.img (check free space on SD2Vita)."
                     printf 'Failed to create userdata.img (check space)\n' > /dev/vita-splash.msg
                     rm -f /mnt/vita/android/userdata.img /mnt/vita/android/.userdata_ext4
                     DATA_ERR=1

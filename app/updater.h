@@ -4,7 +4,8 @@
 #include <stdint.h>
 
 /* Current application release version */
-#define CURRENT_APP_VERSION "v0.2.0-ALPHA5"
+#define CURRENT_APP_VERSION "v0.2.0-ALPHA6"
+#define DEFAULT_USERDATA_MB 3072U
 
 /* GitHub Repository Release Endpoints */
 #define GITHUB_RELEASES_API "https://api.github.com/repos/devwithzachary/AndroidOnVita/releases/latest"
@@ -19,7 +20,11 @@
 /* Checks for GitHub releases, displays visual progress modals, and downloads updates */
 void check_for_updates(void);
 
-/* Downloads missing system.img and vendor.img into <mount>android/ with resume support */
+/* Downloads missing system.img and vendor.img into <mount>android/ with resume and SHA-256 verification */
 int download_android_images(const char *mount);
+
+/* Reads/writes configured userdata.img size (MB) for first-boot creation */
+unsigned int get_configured_userdata_mb(const char *mount);
+void save_configured_userdata_mb(const char *mount, unsigned int mb);
 
 #endif /* UPDATER_H */

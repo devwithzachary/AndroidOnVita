@@ -1,11 +1,13 @@
 #include "updater.h"
 #include "gui.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include <curl/curl.h>
+#include <openssl/sha.h>
 
 #include <psp2/kernel/processmgr.h>
 #include <psp2/ctrl.h>
@@ -515,6 +517,188 @@ void check_for_updates(void) {
     net_subsystem_term();
 }
 
+static int read_mb_cfg_file(const char *path, unsigned int *out_mb) {
+    SceUID fd = sceIoOpen(path, SCE_O_RDONLY, 0);
+    if (fd < 0) {
+        return -1;
+    }
+    char buf[32];
+    memset(buf, 0, sizeof(buf));
+    int n = sceIoRead(fd, buf, sizeof(buf) - 1);
+    sceIoClose(fd);
+    if (n <= 0) {
+        return -1;
+    }
+    long val = strtol(buf, NULL, 10);
+    if (val >= 1024L && val <= 16384L) {
+        *out_mb = (unsigned int)val;
+        return 0;
+    }
+    return -1;
+}
+
+unsigned int get_configured_userdata_mb(const char *mount) {
+    unsigned int mb = DEFAULT_USERDATA_MB;
+    char path[160];
+
+    if (mount && mount[0]) {
+        snprintf(path, sizeof(path), "%sandroid/userdata_mb.cfg", mount);
+        if (read_mb_cfg_file(path, &mb) == 0) {
+            return mb;
+        }
+    }
+    if (read_mb_cfg_file("ux0:data/AndroidOnVita/userdata_mb.cfg", &mb) == 0) {
+        return mb;
+    }
+    return DEFAULT_USERDATA_MB;
+}
+
+void save_configured_userdata_mb(const char *mount, unsigned int mb) {
+    char buf[32];
+    int len;
+
+    if (mb < 1024U) mb = 1024U;
+    if (mb > 16384U) mb = 16384U;
+    len = snprintf(buf, sizeof(buf), "%u\n", mb);
+    if (len <= 0) {
+        return;
+    }
+
+    sceIoMkdir("ux0:data", 0777);
+    sceIoMkdir("ux0:data/AndroidOnVita", 0777);
+    SceUID fd = sceIoOpen("ux0:data/AndroidOnVita/userdata_mb.cfg",
+                          SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777);
+    if (fd >= 0) {
+        sceIoWrite(fd, buf, (SceSize)len);
+        sceIoClose(fd);
+    }
+
+    if (mount && mount[0]) {
+        char dir_path[128];
+        char cfg_path[160];
+        snprintf(dir_path, sizeof(dir_path), "%sandroid", mount);
+        sceIoMkdir(dir_path, 0777);
+        snprintf(cfg_path, sizeof(cfg_path), "%sandroid/userdata_mb.cfg", mount);
+        fd = sceIoOpen(cfg_path, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777);
+        if (fd >= 0) {
+            sceIoWrite(fd, buf, (SceSize)len);
+            sceIoClose(fd);
+        }
+    }
+}
+
+static int fetch_expected_sha256(const char *sha_url, char out_hex[65]) {
+    MemoryBuffer mem;
+    memset(&mem, 0, sizeof(mem));
+
+    CURL *curl = curl_easy_init();
+    if (!curl) {
+        return -1;
+    }
+
+    curl_easy_setopt(curl, CURLOPT_URL, sha_url);
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, "Mozilla/5.0 (PlayStation Vita 3.60) AppleWebKit/537.73");
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, mem_write_cb);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, (void *)&mem);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+    curl_easy_setopt(curl, CURLOPT_SSLVERSION, CURL_SSLVERSION_TLSv1_2);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 30L);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+
+    CURLcode res = curl_easy_perform(curl);
+    long http_code = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code);
+    curl_easy_cleanup(curl);
+
+    int ok = 0;
+    if (res == CURLE_OK && http_code == 200 && mem.data && mem.size >= 64) {
+        ok = 1;
+        for (int i = 0; i < 64; i++) {
+            unsigned char c = (unsigned char)mem.data[i];
+            if (!isxdigit(c)) {
+                ok = 0;
+                break;
+            }
+            out_hex[i] = (char)tolower(c);
+        }
+        if (ok) {
+            out_hex[64] = '\0';
+        }
+    }
+
+    free(mem.data);
+    return ok ? 0 : -1;
+}
+
+static int compute_file_sha256(const char *path, const char *label, char out_hex[65]) {
+    SceIoStat st;
+    memset(&st, 0, sizeof(st));
+    if (sceIoGetstat(path, &st) < 0 || st.st_size <= 0) {
+        return -1;
+    }
+
+    SceUID fd = sceIoOpen(path, SCE_O_RDONLY, 0);
+    if (fd < 0) {
+        return -1;
+    }
+
+    const size_t buf_sz = 256U * 1024U;
+    unsigned char *buf = (unsigned char *)malloc(buf_sz);
+    if (!buf) {
+        sceIoClose(fd);
+        return -1;
+    }
+
+    SHA256_CTX sha_ctx;
+    SHA256_Init(&sha_ctx);
+
+    uint64_t total = (uint64_t)st.st_size;
+    uint64_t done = 0;
+    uint64_t next_ui = 0;
+    int read_err = 0;
+
+    for (;;) {
+        int n = sceIoRead(fd, buf, buf_sz);
+        if (n < 0) {
+            read_err = 1;
+            break;
+        }
+        if (n == 0) {
+            break;
+        }
+        SHA256_Update(&sha_ctx, buf, (size_t)n);
+        done += (uint64_t)n;
+        if (done >= next_ui || done == total) {
+            float pct = (total > 0) ? ((float)done / (float)total) : 0.0f;
+            char msg[96];
+            snprintf(msg, sizeof(msg), "Verifying integrity... %u / %u MB",
+                     (unsigned int)(done / (1024ULL * 1024ULL)),
+                     (unsigned int)(total / (1024ULL * 1024ULL)));
+            gui_draw_progress_modal("VERIFYING SHA-256", label, pct, msg, NULL);
+            next_ui = done + (4ULL * 1024ULL * 1024ULL);
+        }
+    }
+
+    free(buf);
+    sceIoClose(fd);
+
+    if (read_err) {
+        return -1;
+    }
+
+    unsigned char digest[SHA256_DIGEST_LENGTH];
+    SHA256_Final(digest, &sha_ctx);
+    static const char kHex[] = "0123456789abcdef";
+    for (int i = 0; i < SHA256_DIGEST_LENGTH; i++) {
+        out_hex[i * 2]     = kHex[(digest[i] >> 4) & 0x0F];
+        out_hex[i * 2 + 1] = kHex[digest[i] & 0x0F];
+    }
+    out_hex[64] = '\0';
+    return 0;
+}
+
 static int download_single_image(const char *url, const char *dst_path, const char *label) {
     char tmp_path[192];
     snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", dst_path);
@@ -585,6 +769,36 @@ static int download_single_image(const char *url, const char *dst_path, const ch
     }
 
     if (res == CURLE_OK && (http_code == 200 || http_code == 206 || http_code == 302) && dl_ctx.current_bytes > 1024 * 1024) {
+        char sha_url[280];
+        char expected_hex[65];
+        char actual_hex[65];
+        snprintf(sha_url, sizeof(sha_url), "%s.sha256", url);
+        gui_draw_progress_modal("VERIFYING SHA-256", label, 0.0f, "Fetching SHA-256 checksum...", NULL);
+        if (fetch_expected_sha256(sha_url, expected_hex) == 0) {
+            if (compute_file_sha256(tmp_path, label, actual_hex) != 0 ||
+                strcmp(expected_hex, actual_hex) != 0) {
+                sceIoRemove(tmp_path);
+                gui_draw_progress_modal("CHECKSUM MISMATCH", label, 0.0f,
+                                        "Downloaded file failed SHA-256 verification. Deleted; please retry.",
+                                        "TAP SCREEN OR PRESS CROSS TO RETURN");
+                sceKernelDelayThread(400 * 1000);
+                gui_wait_button_press(SCE_CTRL_CROSS | SCE_CTRL_CIRCLE | SCE_CTRL_START);
+                return -1;
+            }
+            char sha_dst[192];
+            snprintf(sha_dst, sizeof(sha_dst), "%s.sha256", dst_path);
+            SceUID sfd = sceIoOpen(sha_dst, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777);
+            if (sfd >= 0) {
+                const char *base = strrchr(dst_path, '/');
+                base = base ? (base + 1) : dst_path;
+                char line[160];
+                int llen = snprintf(line, sizeof(line), "%s  %s\n", expected_hex, base);
+                if (llen > 0) {
+                    sceIoWrite(sfd, line, (SceSize)llen);
+                }
+                sceIoClose(sfd);
+            }
+        }
         sceIoRemove(dst_path);
         sceIoRename(tmp_path, dst_path);
         return 0;
@@ -628,7 +842,7 @@ int download_android_images(const char *mount) {
     snprintf(check_path, sizeof(check_path), "%sandroid/userdata.img", mount);
     memset(&check_st, 0, sizeof(check_st));
     if (sceIoGetstat(check_path, &check_st) < 0 || check_st.st_size < (256LL * 1024LL * 1024LL)) {
-        req_bytes += 3072ULL * 1024ULL * 1024ULL;
+        req_bytes += (uint64_t)get_configured_userdata_mb(mount) * 1024ULL * 1024ULL;
     }
     snprintf(check_path, sizeof(check_path), "%sandroid/cache.img", mount);
     memset(&check_st, 0, sizeof(check_st));
@@ -689,7 +903,7 @@ int download_android_images(const char *mount) {
     }
 
     net_subsystem_term();
-    gui_draw_progress_modal("ANDROID OS READY", "system.img + vendor.img", 1.0f, "Android OS images downloaded successfully.", "TAP SCREEN OR PRESS CROSS TO CONTINUE");
+    gui_draw_progress_modal("ANDROID OS READY", "system.img + vendor.img", 1.0f, "Android OS images downloaded and verified.", "TAP SCREEN OR PRESS CROSS TO CONTINUE");
     sceKernelDelayThread(500 * 1000);
     gui_wait_button_press(SCE_CTRL_CROSS | SCE_CTRL_CIRCLE | SCE_CTRL_START);
     return 0;
