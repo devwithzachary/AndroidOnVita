@@ -62,6 +62,20 @@ class AdbClient:
         self.adb = adb_bin
         self.serial = serial
 
+    def reconnect(self) -> None:
+        if ":" in self.serial:
+            try:
+                subprocess.run(
+                    [self.adb, "connect", self.serial],
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired:
+                pass
+            time.sleep(1.0)
+
     def cmd(self, *args: str, timeout: int = 30) -> subprocess.CompletedProcess:
         return subprocess.run(
             [self.adb, "-s", self.serial, *args],
@@ -70,6 +84,12 @@ class AdbClient:
             timeout=timeout,
             check=False,
         )
+
+    def safe_shell(self, command: str, timeout: int = 30) -> str:
+        try:
+            return self.shell(command, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return ""
 
     def shell(self, command: str, timeout: int = 30) -> str:
         proc = self.cmd("shell", command, timeout=timeout)
@@ -300,16 +320,26 @@ def bench_app(client: AdbClient, app: dict, out_dir: Path, take_screenshots: boo
     act = app.get("launch_activity", "")
     print(f"  [APP] {app['name']} ({pkg})...")
 
-    client.shell(f"am force-stop {pkg}")
-    client.cmd("logcat", "-c")
-    client.shell(f"dumpsys gfxinfo {pkg} reset")
+    client.safe_shell(f"am force-stop {pkg}", timeout=15)
+    try:
+        client.cmd("logcat", "-c", timeout=15)
+    except subprocess.TimeoutExpired:
+        pass
+    client.safe_shell(f"dumpsys gfxinfo {pkg} reset", timeout=15)
     time.sleep(0.4)
 
-    if act:
-        comp = act if "/" in act else f"{pkg}/{act}"
-        start_out = client.shell(f"am start -W -n {comp}", timeout=45)
-    else:
-        start_out = client.shell(f"monkey -p {pkg} -c android.intent.category.LAUNCHER 1", timeout=45)
+    launch_timed_out = False
+    start_out = ""
+    try:
+        if act:
+            comp = act if "/" in act else f"{pkg}/{act}"
+            start_out = client.shell(f"am start -W -n {comp}", timeout=45)
+        else:
+            start_out = client.shell(f"monkey -p {pkg} -c android.intent.category.LAUNCHER 1", timeout=45)
+    except subprocess.TimeoutExpired:
+        launch_timed_out = True
+        print(f"    [WARN] Launch timed out for {pkg}; attempting reconnect and collecting logs...")
+        client.reconnect()
 
     total_time = None
     wait_time = None
@@ -322,36 +352,43 @@ def bench_app(client: AdbClient, app: dict, out_dir: Path, take_screenshots: boo
 
     time.sleep(3.5)
     # Basic interaction sweep
-    client.shell("input swipe 480 420 480 140 250")
+    client.safe_shell("input swipe 480 420 480 140 250", timeout=15)
     time.sleep(0.5)
-    client.shell("input swipe 480 140 480 420 250")
+    client.safe_shell("input swipe 480 140 480 420 250", timeout=15)
     time.sleep(0.5)
-    client.shell("input keyevent KEYCODE_DPAD_DOWN")
+    client.safe_shell("input keyevent KEYCODE_DPAD_DOWN", timeout=15)
     time.sleep(1.0)
 
-    pid = client.shell(f"pidof {pkg}")
+    pid = client.safe_shell(f"pidof {pkg}", timeout=15)
     alive = bool(pid.strip())
 
-    gfx = parse_gfxinfo(client.shell(f"dumpsys gfxinfo {pkg}"))
-    pss_kb = parse_meminfo_pss(client.shell(f"dumpsys meminfo {pkg}"))
+    gfx = parse_gfxinfo(client.safe_shell(f"dumpsys gfxinfo {pkg}", timeout=20))
+    pss_kb = parse_meminfo_pss(client.safe_shell(f"dumpsys meminfo {pkg}", timeout=20))
 
     if take_screenshots:
         shot_dir = out_dir / "screenshots"
         shot_dir.mkdir(exist_ok=True)
-        png = client.shell_bytes("screencap -p", timeout=20)
-        if png.startswith(b"\x89PNG"):
-            (shot_dir / f"{app['id']}.png").write_bytes(png)
+        try:
+            png = client.shell_bytes("screencap -p", timeout=20)
+            if png.startswith(b"\x89PNG"):
+                (shot_dir / f"{app['id']}.png").write_bytes(png)
+        except subprocess.TimeoutExpired:
+            print(f"    [WARN] screencap timed out for {pkg}")
 
-    log_proc = client.cmd("logcat", "-d", "-v", "time", timeout=30)
-    log_text = (log_proc.stdout or "").replace("\r\n", "\n")
+    log_text = ""
+    try:
+        log_proc = client.cmd("logcat", "-d", "-v", "time", timeout=30)
+        log_text = (log_proc.stdout or "").replace("\r\n", "\n")
+    except subprocess.TimeoutExpired:
+        print(f"    [WARN] logcat dump timed out for {pkg}")
     logs_dir = out_dir / "logs"
     logs_dir.mkdir(exist_ok=True)
     (logs_dir / f"{pkg}.log").write_text(log_text, encoding="utf-8", errors="replace")
 
     bugs = scan_logcat_bugs(log_text)
 
-    client.shell("input keyevent KEYCODE_HOME")
-    client.shell(f"am force-stop {pkg}")
+    client.safe_shell("input keyevent KEYCODE_HOME", timeout=15)
+    client.safe_shell(f"am force-stop {pkg}", timeout=15)
     time.sleep(0.4)
 
     return {
@@ -361,6 +398,7 @@ def bench_app(client: AdbClient, app: dict, out_dir: Path, take_screenshots: boo
         "alive_after_test": alive,
         "launch_total_ms": total_time,
         "launch_wait_ms": wait_time,
+        "launch_timed_out": launch_timed_out,
         "pss_kb": pss_kb,
         "gfx": gfx,
         "bugs": bugs,
@@ -480,9 +518,14 @@ def write_report(metrics: dict, out_dir: Path, compare_path: str | None) -> Path
                 f"{c['fatal_exception']}/{c['anr']}/{c['native_crash']}/"
                 f"{c['graphics_error']}/{c['media_error']}/{c['avc_denied']}"
             )
+            launch_str = (
+                "TIMEOUT"
+                if a.get("launch_timed_out") and a.get("launch_total_ms") is None
+                else fmt_val(a.get("launch_total_ms"), " ms")
+            )
             lines.append(
                 f"| {a['name']} | {'yes' if a['alive_after_test'] else 'NO'} | "
-                f"{fmt_val(a.get('launch_total_ms'), ' ms')} | {fmt_val(g.get('p50_ms'), ' ms')} | "
+                f"{launch_str} | {fmt_val(g.get('p50_ms'), ' ms')} | "
                 f"{fmt_val(g.get('p90_ms'), ' ms')} | {fmt_val(g.get('janky_pct'), '%')} | "
                 f"{fmt_val(a.get('pss_kb'))} | {bug_str} |"
             )
@@ -546,14 +589,37 @@ def main() -> int:
 
             for app in candidates:
                 if app["package"] in installed:
-                    app_results.append(bench_app(client, app, out_dir, args.screenshots))
+                    try:
+                        app_results.append(bench_app(client, app, out_dir, args.screenshots))
+                    except Exception as exc:
+                        print(f"  [ERROR] {app['name']} ({app['package']}): {exc}")
+                        app_results.append({
+                            "id": app["id"],
+                            "name": app["name"],
+                            "package": app["package"],
+                            "alive_after_test": False,
+                            "launch_total_ms": None,
+                            "launch_wait_ms": None,
+                            "launch_timed_out": True,
+                            "pss_kb": None,
+                            "gfx": {},
+                            "bugs": scan_logcat_bugs(""),
+                            "error": str(exc),
+                        })
                 else:
                     print(f"  [SKIP] {app['name']} ({app['package']}) not installed")
 
         print("Phase 5: Scanning dmesg and writing report...")
-        dmesg_findings = scan_dmesg(client, out_dir)
+        try:
+            dmesg_findings = scan_dmesg(client, out_dir)
+        except Exception as exc:
+            print(f"  [WARN] dmesg scan failed: {exc}")
+            dmesg_findings = {}
     finally:
-        client.shell("svc power stayon false")
+        try:
+            client.safe_shell("svc power stayon false", timeout=10)
+        except Exception:
+            pass
 
     metrics = {
         "timestamp": stamp,
