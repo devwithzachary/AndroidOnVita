@@ -24,15 +24,15 @@ A dedicated port of **Android 8.1 Oreo (Go Edition)** for hacked PlayStation Vit
 
 > [!IMPORTANT]
 > **Storage Requirements**
-> - **SD2Vita required (`ux0:` or `uma0:`)** with at least **3.0 GB of free space** (`~510 MB` OS images + `2 GB` `userdata.img` + `64 MB` `cache.img` + headroom).
+> - **SD2Vita required (`ux0:` or `uma0:`)** with at least **4.0 GB of free space** (`~510 MB` OS images + `3 GB` `userdata.img` + `64 MB` `cache.img` + headroom).
 > - **Official Sony Memory Cards** (`xmc0:` or non-SD2Vita `ux0:`) and **internal storage** (`ur0:` / `imc0:`) are **not supported yet** because Linux 6.12 does not have an MSIF driver until `LinuxOnVita v2.3.0`.
-> - **First-boot tip:** Creating the `2 GB` `userdata.img` takes 1-2 minutes on first boot. When the LineageOS Setup Wizard first appears, wait 1-2 minutes before tapping through so initial background setup finishes cleanly.
+> - **First-boot tip:** Creating the `3 GB` `userdata.img` takes 1-2 minutes on first boot. When the LineageOS Setup Wizard first appears, wait 1-2 minutes before tapping through so initial background setup finishes cleanly.
 
 ### Option A: Lightweight VPK + Wi-Fi Download (Recommended)
 1. Download `AndroidOnVita.vpk` (~11 MB) from the [GitHub Releases](https://github.com/devwithzachary/AndroidOnVita/releases/tag/v0.1.0) page and install it via VitaShell.
 2. Launch **AndroidOnVita** and follow the Setup Wizard to install the boot files into `ux0:android/`.
 3. Select **Download OS** to download `system.img` and `vendor.img` over Wi-Fi (resumable if interrupted).
-4. Select **Boot Android**. On first boot, a `2 GB` `userdata.img` and `64 MB` `cache.img` are created automatically inside `ux0:android/`.
+4. Select **Boot Android**. On first boot, a `3 GB` `userdata.img` and `64 MB` `cache.img` are created automatically inside `ux0:android/`.
 
 ### Option B: Offline PC / SD Card Transfer
 1. Download `AndroidOnVita-release-0.1.0.zip` from [GitHub Releases](https://github.com/devwithzachary/AndroidOnVita/releases/tag/v0.1.0) and extract it on your PC.

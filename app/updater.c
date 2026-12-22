@@ -628,7 +628,7 @@ int download_android_images(const char *mount) {
     snprintf(check_path, sizeof(check_path), "%sandroid/userdata.img", mount);
     memset(&check_st, 0, sizeof(check_st));
     if (sceIoGetstat(check_path, &check_st) < 0 || check_st.st_size < (256LL * 1024LL * 1024LL)) {
-        req_bytes += 2048ULL * 1024ULL * 1024ULL;
+        req_bytes += 3072ULL * 1024ULL * 1024ULL;
     }
     snprintf(check_path, sizeof(check_path), "%sandroid/cache.img", mount);
     memset(&check_st, 0, sizeof(check_st));

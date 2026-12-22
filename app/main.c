@@ -328,7 +328,7 @@ static void refresh_mounts(void) {
     } else if (strcmp(m, "ur0:") == 0 || strcmp(m, "imc0:") == 0) {
       g_mounts[i].is_supported = 0;
       snprintf(g_mounts[i].block_reason, sizeof(g_mounts[i].block_reason),
-               "Internal memory too small (SD2Vita 3 GB+ required)");
+               "Internal memory too small (SD2Vita 4 GB+ required)");
     } else if (!g_mounts[i].is_mounted) {
       g_mounts[i].is_supported = 0;
       snprintf(g_mounts[i].block_reason, sizeof(g_mounts[i].block_reason),
@@ -374,7 +374,7 @@ static void refresh_mounts(void) {
                  g_mounts[i].total_bytes <= 1800ULL * 1024ULL * 1024ULL) {
         g_mounts[i].is_supported = 0;
         snprintf(g_mounts[i].block_reason, sizeof(g_mounts[i].block_reason),
-                 "Internal memory on uma0: (too small, 3 GB+ required)");
+                 "Internal memory on uma0: (too small, 4 GB+ required)");
       } else {
         g_mounts[i].is_supported = 1;
       }
@@ -578,7 +578,7 @@ static uint64_t compute_required_space_bytes(const char *mount) {
     req += 16ULL * 1024ULL * 1024ULL;
   }
   if (!st.userdata_img_present) {
-    req += 2048ULL * 1024ULL * 1024ULL;
+    req += 3072ULL * 1024ULL * 1024ULL;
   }
   if (!st.cache_img_present) {
     req += 64ULL * 1024ULL * 1024ULL;
@@ -620,7 +620,7 @@ static int check_storage_ready_or_modal(int mount_idx, int require_os_images) {
   if (!me->is_supported) {
     gui_draw_progress_modal("UNSUPPORTED STORAGE",
                             me->block_reason[0] ? me->block_reason : me->name, 0.0f,
-                            "Install to SD2Vita (ux0: or uma0:) with 3 GB+ free instead.",
+                            "Install to SD2Vita (ux0: or uma0:) with 4 GB+ free instead.",
                             "TAP SCREEN OR PRESS CROSS TO RETURN");
     sceKernelDelayThread(400 * 1000);
     gui_wait_button_press(SCE_CTRL_CROSS | SCE_CTRL_CIRCLE | SCE_CTRL_START);
@@ -635,7 +635,7 @@ static int check_storage_ready_or_modal(int mount_idx, int require_os_images) {
     snprintf(msg, sizeof(msg), "Need %s free, only %s available on %s.",
              req_str, free_str, me->name);
     gui_draw_progress_modal("INSUFFICIENT FREE SPACE", msg, 0.0f,
-                            "Free up space on SD2Vita (3 GB+ needed for first boot).",
+                            "Free up space on SD2Vita (4 GB+ needed for first boot).",
                             "TAP SCREEN OR PRESS CROSS TO RETURN");
     sceKernelDelayThread(400 * 1000);
     gui_wait_button_press(SCE_CTRL_CROSS | SCE_CTRL_CIRCLE | SCE_CTRL_START);
@@ -979,7 +979,7 @@ static int run_install_wizard(int is_first_run, int start_step) {
         gui_draw_md3_text(60, 300, "remain completely untouched on VitaOS.", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_BODY_MD);
 
         gui_draw_md3_text(44, 348, "1. Verify console hardware and bundled assets", MD3_DARK_ON_SURFACE, MD3_FONT_BODY_MD);
-        gui_draw_md3_text(44, 372, "2. Choose SD2Vita storage (3.0 GB+ free required)", MD3_DARK_ON_SURFACE, MD3_FONT_BODY_MD);
+        gui_draw_md3_text(44, 372, "2. Choose SD2Vita storage (4.0 GB+ free required)", MD3_DARK_ON_SURFACE, MD3_FONT_BODY_MD);
         gui_draw_md3_text(44, 396, "3. Install files and download Android OS (~510 MB)", MD3_DARK_ON_SURFACE, MD3_FONT_BODY_MD);
 
         GuiRect r_right = {484, 136, 452, 300};
@@ -1087,7 +1087,7 @@ static int run_install_wizard(int is_first_run, int start_step) {
         snprintf(dst_path, sizeof(dst_path), "%sandroid/", mname);
         format_size(g_mounts[g_selected_mount_idx].free_bytes, free_buf, sizeof(free_buf));
         format_size(req_bytes, req_buf, sizeof(req_buf));
-        snprintf(req_label, sizeof(req_label), "%s (OS + 2 GB data)", req_buf);
+        snprintf(req_label, sizeof(req_label), "%s (OS + 3 GB data)", req_buf);
 
         gui_draw_md3_text(580, 180, "Destination Path", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
         gui_draw_md3_text(580, 198, dst_path, MD3_DARK_PRIMARY, MD3_FONT_MONO_SM);
@@ -1117,7 +1117,7 @@ static int run_install_wizard(int is_first_run, int start_step) {
         } else if (low_space) {
           gui_draw_md3_text(594, 334, "Insufficient Free Space", MD3_DARK_ON_WARNING_CONTAINER, MD3_FONT_LABEL_LG);
           gui_draw_md3_text(594, 358, "Free up space on SD2Vita so at least", MD3_DARK_ON_WARNING_CONTAINER, MD3_FONT_LABEL_SM);
-          gui_draw_md3_text(594, 378, "3.0 GB is available for first boot.", MD3_DARK_ON_WARNING_CONTAINER, MD3_FONT_LABEL_SM);
+          gui_draw_md3_text(594, 378, "4.0 GB is available for first boot.", MD3_DARK_ON_WARNING_CONTAINER, MD3_FONT_LABEL_SM);
         } else {
           gui_draw_md3_text(594, 334, "Storage Ready", MD3_DARK_PRIMARY, MD3_FONT_LABEL_LG);
           gui_draw_md3_text(594, 358, "SD2Vita has enough space for Android.", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
@@ -1184,7 +1184,7 @@ static int run_install_wizard(int is_first_run, int start_step) {
           gui_draw_md3_text(44, 368, "Press X (Download OS) to fetch system.img + vendor.img (~510 MB) over Wi-Fi.", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_BODY_MD);
           gui_draw_md3_text(44, 392, "Or copy system.img and vendor.img manually into ux0:android/ from your PC.", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_BODY_MD);
         } else if (ready && !has_space) {
-          gui_draw_md3_text(44, 368, "Not enough free space remains on this card to create 2 GB userdata.img.", MD3_DARK_WARNING, MD3_FONT_BODY_MD);
+          gui_draw_md3_text(44, 368, "Not enough free space remains on this card to create 3 GB userdata.img.", MD3_DARK_WARNING, MD3_FONT_BODY_MD);
           gui_draw_md3_text(44, 392, "Free up space on your SD2Vita before booting Android.", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_BODY_MD);
         } else {
           gui_draw_md3_text(44, 368, "Press X (Boot Android Now) to launch Android 8.1 immediately, or O to open dashboard.", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_BODY_MD);

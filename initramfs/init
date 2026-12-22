@@ -157,20 +157,20 @@ if [ -f /mnt/vita/android/system.img ] && [ ! -f /mnt/vita/android/recovery.flag
 
         if [ ! -f /mnt/vita/android/userdata.img ] || [ ! -f /mnt/vita/android/.userdata_ext4 ]; then
             AVAIL_MB=$(df -Pm /mnt/vita 2>/dev/null | awk 'NR==2 {print $4}')
-            if [ -n "${AVAIL_MB}" ] && [ "${AVAIL_MB}" -lt 2150 ]; then
-                echo "ERROR: Not enough free space on SD2Vita (${AVAIL_MB} MB free, need at least 2150 MB for userdata.img)."
-                printf 'Low space: %s MB free (need 2150 MB)\n' "${AVAIL_MB}" > /dev/vita-splash.msg
+            if [ -n "${AVAIL_MB}" ] && [ "${AVAIL_MB}" -lt 3174 ]; then
+                echo "ERROR: Not enough free space on SD2Vita (${AVAIL_MB} MB free, need at least 3174 MB for userdata.img)."
+                printf 'Low space: %s MB free (need 3174 MB)\n' "${AVAIL_MB}" > /dev/vita-splash.msg
                 DATA_ERR=1
             else
                 printf 'Preparing Android data storage...\n' > /dev/vita-splash.msg
-                echo "Creating 2048 MB journaled ext4 userdata.img..."
+                echo "Creating 3072 MB journaled ext4 userdata.img..."
                 rm -f /mnt/vita/android/userdata.img /mnt/vita/android/.userdata_ext4
-                if dd if=/dev/zero of=/mnt/vita/android/userdata.img bs=1M count=2048 2>/dev/null && \
+                if dd if=/dev/zero of=/mnt/vita/android/userdata.img bs=1M count=3072 2>/dev/null && \
                    /sbin/mke2fs -t ext4 -j -F -O ^metadata_csum -L userdata /mnt/vita/android/userdata.img >/dev/null 2>&1; then
                     touch /mnt/vita/android/.userdata_ext4
                     sync
                 else
-                    echo "ERROR: Failed to create or format 2048 MB userdata.img (check free space on SD2Vita)."
+                    echo "ERROR: Failed to create or format 3072 MB userdata.img (check free space on SD2Vita)."
                     printf 'Failed to create userdata.img (check space)\n' > /dev/vita-splash.msg
                     rm -f /mnt/vita/android/userdata.img /mnt/vita/android/.userdata_ext4
                     DATA_ERR=1
