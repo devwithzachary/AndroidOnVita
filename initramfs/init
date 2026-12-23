@@ -193,7 +193,9 @@ if [ -f /mnt/vita/android/system.img ] && [ ! -f /mnt/vita/android/recovery.flag
                     if [ "${REM_MB}" -lt 256 ]; then
                         CNT="${REM_MB}"
                     fi
-                    if ! dd if=/dev/zero of=/mnt/vita/android/userdata.img bs=1M count="${CNT}" seek="${WRITTEN_MB}" conv=notrunc 2>/dev/null; then
+                    CNT_4M=$((CNT / 4))
+                    SEEK_4M=$((WRITTEN_MB / 4))
+                    if ! dd if=/dev/zero of=/mnt/vita/android/userdata.img bs=4M count="${CNT_4M}" seek="${SEEK_4M}" conv=notrunc 2>/dev/null; then
                         DD_OK=0
                         break
                     fi
@@ -261,8 +263,13 @@ if [ -f /mnt/vita/android/system.img ] && [ ! -f /mnt/vita/android/recovery.flag
         fi
 
         if [ "${DATA_ERR:-0}" -eq 0 ] && [ -f /mnt/vita/android/cache.img ]; then
-            mkdir -p /newroot/cache
-            mount -t ext4 -o rw,noatime,nodiratime,barrier=0,commit=60,data=writeback,loop /mnt/vita/android/cache.img /newroot/cache || \
+            if [ -L /newroot/cache ]; then
+                CACHE_MNT="/newroot/data/cache"
+            else
+                CACHE_MNT="/newroot/cache"
+            fi
+            mkdir -p "${CACHE_MNT}" 2>/dev/null || true
+            mount -t ext4 -o rw,noatime,nodiratime,barrier=0,commit=60,data=writeback,loop /mnt/vita/android/cache.img "${CACHE_MNT}" || \
                 echo "WARN: Failed to mount cache.img"
         fi
 
@@ -291,6 +298,8 @@ if [ -f /mnt/vita/android/system.img ] && [ ! -f /mnt/vita/android/recovery.flag
 
             echo "Handing off to Android init..."
             printf 'Starting Android init...\n' > /dev/vita-splash.msg
+            echo 3 > /proc/sys/kernel/printk 2>/dev/null || true
+            echo 0 > /sys/class/graphics/fbcon/cursor_blink 2>/dev/null || true
             sync
             if [ -d /newroot/vita_storage ]; then
                 mount --move /mnt/vita /newroot/vita_storage 2>/dev/null || true
@@ -300,8 +309,6 @@ if [ -f /mnt/vita/android/system.img ] && [ ! -f /mnt/vita/android/recovery.flag
             mount --move /sys /newroot/sys
             export INIT_STARTED_AT=1000
             export PATH=/sbin:/system/sbin:/system/bin:/system/xbin:/odm/bin:/vendor/bin:/vendor/xbin
-            echo 3 > /proc/sys/kernel/printk 2>/dev/null || true
-            echo 0 > /sys/class/graphics/fbcon/cursor_blink 2>/dev/null || true
             exec switch_root /newroot /init
         else
             echo "ERROR: Android init not found or not executable"

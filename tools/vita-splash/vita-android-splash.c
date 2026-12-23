@@ -4,7 +4,7 @@
  * Displays an Android Emerald (#3DDC84) indeterminate progress indicator and
  * live boot stage status from /dev/vita-splash.msg.
  * Exits when /dev/vita-splash.msg starts with "EXIT", on SELECT/L/ESC press,
- * or after a 5-minute safety timeout.
+ * after 10 minutes with no status updates, or after a 20-minute hard ceiling.
  */
 
 #define _GNU_SOURCE
@@ -26,7 +26,8 @@
 
 #define SPLASH_MSG_PATH "/dev/vita-splash.msg"
 #define SPLASH_FPS_DELAY_US 66000
-#define SPLASH_MAX_FRAMES 4500 /* ~5 minutes at 15 FPS */
+#define SPLASH_MAX_FRAMES 18000 /* ~20 minutes hard ceiling at 15 FPS */
+#define SPLASH_IDLE_FRAMES 9000 /* ~10 minutes without status change */
 
 static int g_scr_w = 960;
 static int g_scr_h = 544;
@@ -295,8 +296,10 @@ int main(void) {
   int input_fds[8];
   int input_cnt = open_input_fds(input_fds, 8);
   int frame = 0;
+  int idle_frames = 0;
+  char last_msg[128] = "";
 
-  while (g_running && frame < SPLASH_MAX_FRAMES) {
+  while (g_running && frame < SPLASH_MAX_FRAMES && idle_frames < SPLASH_IDLE_FRAMES) {
     if (frame % 15 == 0 && input_cnt == 0) {
       input_cnt = open_input_fds(input_fds, 8);
     }
@@ -308,6 +311,13 @@ int main(void) {
     char msg[128];
     if (read_status_msg(msg, sizeof(msg))) {
       break;
+    }
+    if (strcmp(msg, last_msg) != 0) {
+      strncpy(last_msg, msg, sizeof(last_msg) - 1);
+      last_msg[sizeof(last_msg) - 1] = '\0';
+      idle_frames = 0;
+    } else {
+      idle_frames++;
     }
 
     int cx = g_scr_w / 2;
