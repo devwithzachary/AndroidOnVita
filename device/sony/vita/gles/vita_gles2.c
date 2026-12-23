@@ -27,6 +27,7 @@
 #include <unistd.h>
 #ifdef VITA_GL_ANDROID
 #include <android/log.h>
+#include <sys/system_properties.h>
 #endif
 
 /* OpenGL ES 2.0 core types & constants */
@@ -360,6 +361,8 @@ struct vita_gl_program {
   int yuv_mode;
   int fs_uses_vtxcol;
   int fs_alpha_mask;
+  int fs_shadow_alpha;
+  int attr_vtx_alpha;
   int mtex_scale2x;
   int is_gradient;
   int uni_screen_space;
@@ -367,6 +370,11 @@ struct vita_gl_program {
   int uni_end_color;
   int uni_color_blend;
   int color_blend_mode;
+  int uni_tex_transform;
+  int uni_tex_dimension;
+  int uni_main_tex_transform;
+  int uni_bitmap_sampler;
+  uint32_t dump_draw_count;
   struct vita_glsl_compiled compiled_fs;
   int compiled_sa_uni[4];
 };
@@ -561,6 +569,72 @@ static int vita_gl_trace_enabled(void) {
   }
   return cached;
 }
+
+#ifdef VITA_GL_ANDROID
+static int s_gl_dump_enabled_cache = 0;
+
+static const char *vita_gl_proc_name(void) {
+  static char s_proc_name[128];
+  static int s_proc_inited = 0;
+
+  if (!s_proc_inited) {
+    FILE *fp = fopen("/proc/self/cmdline", "r");
+
+    s_proc_name[0] = '\0';
+    if (fp) {
+      size_t n = fread(s_proc_name, 1U, sizeof(s_proc_name) - 1U, fp);
+
+      s_proc_name[n] = '\0';
+      fclose(fp);
+    }
+    s_proc_inited = 1;
+  }
+  return s_proc_name;
+}
+
+static int vita_gl_dump_refresh(void) {
+  char prop[PROP_VALUE_MAX];
+  const char *proc = vita_gl_proc_name();
+
+  prop[0] = '\0';
+  __system_property_get("debug.vita.gl.dump", prop);
+  if (prop[0] != '\0' &&
+      (strcmp(prop, "all") == 0 || strstr(proc, prop) != NULL)) {
+    s_gl_dump_enabled_cache = 1;
+  } else {
+    s_gl_dump_enabled_cache = 0;
+  }
+  return s_gl_dump_enabled_cache;
+}
+
+static void vita_gl_dump_shader_text(const char *tag, GLuint pid,
+                                     const char *src) {
+  size_t len, off = 0U;
+  int chunk = 0;
+
+  if (!src || !src[0])
+    return;
+  len = strlen(src);
+  while (off < len && chunk < 16) {
+    size_t take = len - off;
+    char buf[513];
+
+    if (take > 512U) {
+      size_t nl = 512U;
+
+      while (nl > 256U && src[off + nl - 1U] != '\n')
+        nl--;
+      take = (nl > 256U) ? nl : 512U;
+    }
+    memcpy(buf, src + off, take);
+    buf[take] = '\0';
+    __android_log_print(ANDROID_LOG_INFO, "vita_gl_dump",
+                        "prog=%u %s[%d]: %s", pid, tag, chunk, buf);
+    off += take;
+    chunk++;
+  }
+}
+#endif
 
 static int gl_xioctl(int fd, unsigned long req, void *arg) {
   int r;
@@ -1592,19 +1666,28 @@ static void classify_program_semantics(struct vita_gl_program *prog,
   prog->yuv_mode = VITA_YUV_NONE;
   prog->fs_uses_vtxcol = 0;
   prog->fs_alpha_mask = 0;
+  prog->fs_shadow_alpha = 0;
+  prog->attr_vtx_alpha = -1;
   prog->is_gradient = 0;
   prog->uni_screen_space = -1;
   prog->uni_start_color = -1;
   prog->uni_end_color = -1;
   prog->uni_color_blend = -1;
   prog->color_blend_mode = 0;
+  prog->uni_tex_transform = -1;
+  prog->uni_tex_dimension = -1;
+  prog->uni_main_tex_transform = -1;
+  prog->uni_bitmap_sampler = -1;
+  prog->dump_draw_count = 0U;
 
   for (i = 0; i < prog->num_attribs; i++) {
     const char *n = prog->attribs[i].name;
     int loc = prog->attribs[i].location;
 
-    if (prog->attr_nrm < 0 &&
-        (str_contains_ci(n, "norm") || strcmp(n, "a_nrm") == 0)) {
+    if (strcmp(n, "vtxAlpha") == 0) {
+      prog->attr_vtx_alpha = loc;
+    } else if (prog->attr_nrm < 0 &&
+               (str_contains_ci(n, "norm") || strcmp(n, "a_nrm") == 0)) {
       prog->attr_nrm = loc;
     } else if (str_contains_ci(n, "tex") || str_contains_ci(n, "uv") ||
                str_contains_ci(n, "st")) {
@@ -1645,14 +1728,23 @@ static void classify_program_semantics(struct vita_gl_program *prog,
     if (t == GL_SAMPLER_2D) {
       int s, cnt = prog->uniforms[i].size;
 
+      if (strcmp(n, "bitmapSampler") == 0)
+        prog->uni_bitmap_sampler = i;
       for (s = 0; s < cnt && prog->num_samplers < 4; s++)
         prog->uni_samplers[prog->num_samplers++] = i;
       continue;
     }
     if (t == GL_FLOAT_MAT4) {
-      if (str_contains_ci(n, "texture") || str_contains_ci(n, "colormatrix") ||
-          str_contains_ci(n, "roundrect") ||
-          str_contains_ci(n, "screenspace")) {
+      if (strcmp(n, "textureTransform") == 0) {
+        prog->uni_tex_transform = i;
+      } else if (strcmp(n, "mainTextureTransform") == 0 ||
+                 strcmp(n, "uTextureMatrix") == 0 ||
+                 strcmp(n, "uTexMatrix") == 0) {
+        prog->uni_main_tex_transform = i;
+      } else if (str_contains_ci(n, "texture") ||
+                 str_contains_ci(n, "colormatrix") ||
+                 str_contains_ci(n, "roundrect") ||
+                 str_contains_ci(n, "screenspace")) {
         /* Auxiliary non-geometry matrices must not override projection/MVP. */
       } else if (str_contains_ci(n, "mvp") ||
                  str_contains_ci(n, "modelviewproj") ||
@@ -1690,10 +1782,13 @@ static void classify_program_semantics(struct vita_gl_program *prog,
       }
     } else if (t == GL_FLOAT && str_contains_ci(n, "alpha")) {
       prog->uni_alpha = i;
-    } else if (t == GL_FLOAT_VEC2 &&
-               (str_contains_ci(n, "screen") ||
-                str_contains_ci(n, "viewport") || str_contains_ci(n, "res"))) {
-      prog->uni_screen_size = i;
+    } else if (t == GL_FLOAT_VEC2) {
+      if (strcmp(n, "textureDimension") == 0) {
+        prog->uni_tex_dimension = i;
+      } else if (str_contains_ci(n, "screen") ||
+                 str_contains_ci(n, "viewport") || str_contains_ci(n, "res")) {
+        prog->uni_screen_size = i;
+      }
     }
   }
 
@@ -1711,10 +1806,14 @@ static void classify_program_semantics(struct vita_gl_program *prog,
     prog->yuv_mode = VITA_YUV_NV12;
   }
 
-  if (fs_src && (strstr(fs_src, ".a)") || strstr(fs_src, ".a;") ||
+  if (fs_src && (strstr(fs_src, ").a)") || strstr(fs_src, ").a;") ||
                  strstr(fs_src, ").a *") || strstr(fs_src, ").r *") ||
-                 strstr(fs_src, ".a,"))) {
+                 strstr(fs_src, ").a,") || strstr(fs_src, ").a\n") ||
+                 strstr(fs_src, ").r;"))) {
     prog->fs_alpha_mask = 1;
+  }
+  if (fs_src && strstr(fs_src, "vec2(alpha, 0.5)")) {
+    prog->fs_shadow_alpha = 1;
   }
   if (prog->uni_color_blend >= 0 && fs_src) {
     if (strstr(fs_src, "return src * dst.a;"))
@@ -2267,6 +2366,16 @@ static void emit_draw_internal(GLenum mode, GLint first, GLsizei count,
               mvp_clip_rm[14] != 0.0f || mvp_clip_rm[15] != 1.0f);
   is_line_mode =
       (mode == GL_LINES || mode == GL_LINE_STRIP || mode == GL_LINE_LOOP);
+  int do_bitmap_uv = (prog->uni_tex_transform >= 0 &&
+                      prog->uni_tex_dimension >= 0 &&
+                      prog->uni_bitmap_sampler >= 0 &&
+                      prog->num_samplers == 1 && prog->attr_uv < 0);
+  int do_main_tex_xform = (!do_bitmap_uv &&
+                           prog->uni_main_tex_transform >= 0 &&
+                           prog->attr_uv >= 0);
+  int do_vtx_alpha = (prog->attr_vtx_alpha >= 0 &&
+                      prog->attr_vtx_alpha < VITA_GL_MAX_ATTRIBS &&
+                      ctx->vattr[prog->attr_vtx_alpha].enabled);
   use_mtex_uv1 = (!is_line_mode && prog->num_samplers >= 2 &&
                   prog->attr_uv1 >= 0 && prog->yuv_mode == VITA_YUV_NONE);
   vtx_stride_bytes = use_mtex_uv1
@@ -2506,8 +2615,8 @@ static void emit_draw_internal(GLenum mode, GLint first, GLsizei count,
     const uint8_t *uv_base = NULL;
     size_t uv_stride = 0U;
 
-    if (!is_persp && !use_mtex_uv1 && !do_simple_grad && !do_tex_grad &&
-        !do_lighting &&
+    if (!is_persp && !use_mtex_uv1 && !do_bitmap_uv && !do_main_tex_xform &&
+        !do_vtx_alpha && !do_simple_grad && !do_tex_grad && !do_lighting &&
         !(prog->uni_screen_size >= 0 && prog->uni_mvp < 0 &&
           prog->uni_proj < 0 && prog->uni_mv < 0) &&
         prog->attr_pos >= 0 && prog->attr_pos < VITA_GL_MAX_ATTRIBS &&
@@ -2592,6 +2701,37 @@ static void emit_draw_internal(GLenum mode, GLint first, GLsizei count,
         fetch_attrib_vec4(ctx, prog->attr_uv, src_v, uv);
       if (use_mtex_uv1)
         fetch_attrib_vec4(ctx, prog->attr_uv1, src_v, uv1);
+
+      if (do_bitmap_uv) {
+        const float *tm = prog->uniforms[prog->uni_tex_transform].fval;
+        const float *td = prog->uniforms[prog->uni_tex_dimension].fval;
+        float tx = tm[0] * pos[0] + tm[1] * pos[1] + tm[2] * pos[2] + tm[3];
+        float ty = tm[4] * pos[0] + tm[5] * pos[1] + tm[6] * pos[2] + tm[7];
+
+        uv[0] = tx * td[0];
+        uv[1] = ty * td[1];
+      } else if (do_main_tex_xform) {
+        const float *mt = prog->uniforms[prog->uni_main_tex_transform].fval;
+        float u0 = uv[0], v0 = uv[1];
+
+        uv[0] = mt[0] * u0 + mt[1] * v0 + mt[3];
+        uv[1] = mt[4] * u0 + mt[5] * v0 + mt[7];
+      }
+
+      if (do_vtx_alpha) {
+        float va[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+
+        fetch_attrib_vec4(ctx, prog->attr_vtx_alpha, src_v, va);
+        if (prog->fs_shadow_alpha && prog->attr_uv < 0) {
+          uv[0] = va[0];
+          uv[1] = 0.5f;
+        } else if (prog->attr_col < 0) {
+          col[0] *= va[0];
+          col[1] *= va[0];
+          col[2] *= va[0];
+          col[3] *= va[0];
+        }
+      }
 
       if (do_simple_grad) {
         const float *sm = prog->uniforms[prog->uni_screen_space].fval;
@@ -3183,6 +3323,10 @@ static void emit_draw_internal(GLenum mode, GLint first, GLsizei count,
   }
 
   /* Texture / Multi-plane YUV video binding */
+  int bound_tex0_is_alpha = 0;
+  GLuint bound_tex0_id = 0U;
+  uint32_t bound_tex0_w = 0U, bound_tex0_h = 0U;
+  GLenum bound_tex0_gl_fmt = 0U;
   if (prog->yuv_mode != VITA_YUV_NONE) {
     int u0 = prog->uniforms[prog->uni_samplers[0]].ival[0];
     int u1 = prog->uniforms[prog->uni_samplers[1]].ival[0];
@@ -3223,6 +3367,12 @@ static void emit_draw_internal(GLenum mode, GLint first, GLsizei count,
       if (t->bo_dirty)
         sync_raw_plane_to_bo(t);
       ensure_tex_pot_for_repeat(ctx, tid, t);
+      bound_tex0_id = tid;
+      bound_tex0_w = t->width;
+      bound_tex0_h = t->height;
+      bound_tex0_gl_fmt = t->gl_fmt;
+      if (t->gl_fmt == GL_ALPHA)
+        bound_tex0_is_alpha = 1;
       cmd->flags |= VITA_3D_CMD_TEXTURE_EN;
       if (t->mag_filter == GL_LINEAR || t->min_filter == GL_LINEAR ||
           t->min_filter == GL_LINEAR_MIPMAP_NEAREST ||
@@ -3464,7 +3614,7 @@ static void emit_draw_internal(GLenum mode, GLint first, GLsizei count,
         (prog->color_blend_mode == 1 ||
          (prog->color_blend_mode == 2 && prog->uni_color_blend >= 0 &&
           prog->uniforms[prog->uni_color_blend].fval[3] >= 0.99f) ||
-         prog->fs_alpha_mask)) {
+         prog->fs_alpha_mask || bound_tex0_is_alpha)) {
       pthread_once(&g_alpha_mask_once, init_alpha_mask_shader);
       if (g_alpha_mask_compiled.valid) {
         float eff[4];
@@ -3690,6 +3840,25 @@ static void emit_draw_internal(GLenum mode, GLint first, GLsizei count,
   ctx->cmd_blend_src[ctx->num_cmds] = ctx->blend_en ? ctx->blend_src : 0U;
   ctx->cmd_blend_dst[ctx->num_cmds] = ctx->blend_en ? ctx->blend_dst : 0U;
   ctx->num_cmds++;
+#ifdef VITA_GL_ANDROID
+  if (s_gl_dump_enabled_cache && prog->dump_draw_count < 8U) {
+    prog->dump_draw_count++;
+    __android_log_print(
+        ANDROID_LOG_INFO, "vita_gl_dump",
+        "DRAW prog=%u mode=0x%x cnt=%d idx=%d fbo=%u vp=(%d,%d,%d,%d) "
+        "blend=(%d,0x%x,0x%x) tex0=(%u,%ux%u,gl=0x%x,hw=%u) flags=0x%x "
+        "col=(%.2f,%.2f,%.2f,%.2f) mvp=[%.2f %.2f %.2f %.2f | %.2f %.2f %.2f "
+        "%.2f | %.2f %.2f %.2f %.2f | %.2f %.2f %.2f %.2f]",
+        ctx->cur_program, (unsigned)mode, (int)count, indexed ? 1 : 0,
+        ctx->bound_fbo, vx, vy, vw, vh, ctx->blend_en ? 1 : 0,
+        (unsigned)ctx->blend_src, (unsigned)ctx->blend_dst, bound_tex0_id,
+        bound_tex0_w, bound_tex0_h, (unsigned)bound_tex0_gl_fmt,
+        (unsigned)cmd->tex_fmt, (unsigned)cmd->flags, mat_col[0], mat_col[1],
+        mat_col[2], mat_col[3], mvp_rm[0], mvp_rm[1], mvp_rm[2], mvp_rm[3],
+        mvp_rm[4], mvp_rm[5], mvp_rm[6], mvp_rm[7], mvp_rm[8], mvp_rm[9],
+        mvp_rm[10], mvp_rm[11], mvp_rm[12], mvp_rm[13], mvp_rm[14], mvp_rm[15]);
+  }
+#endif
 }
 
 /* ========================================================================
@@ -5329,6 +5498,45 @@ VITA_GL_EXPORT void glLinkProgram(GLuint program) {
     }
   }
   p->linked = 1;
+#ifdef VITA_GL_ANDROID
+  if (vita_gl_dump_refresh()) {
+    char abuf[512], ubuf[512];
+    size_t aoff = 0U, uoff = 0U;
+
+    abuf[0] = '\0';
+    ubuf[0] = '\0';
+    for (i = 0; i < p->num_attribs && aoff < sizeof(abuf) - 1U; i++) {
+      int n = snprintf(abuf + aoff, sizeof(abuf) - aoff, "%s%s@%d:0x%x",
+                       (i > 0) ? " " : "", p->attribs[i].name,
+                       p->attribs[i].location, (unsigned)p->attribs[i].type);
+      if (n > 0)
+        aoff += ((size_t)n < sizeof(abuf) - aoff) ? (size_t)n
+                                                  : (sizeof(abuf) - aoff - 1U);
+    }
+    for (i = 0; i < p->num_uniforms && uoff < sizeof(ubuf) - 1U; i++) {
+      int n = snprintf(ubuf + uoff, sizeof(ubuf) - uoff, "%s%s@%d:0x%x",
+                       (i > 0) ? " " : "", p->uniforms[i].name,
+                       p->uniforms[i].location, (unsigned)p->uniforms[i].type);
+      if (n > 0)
+        uoff += ((size_t)n < sizeof(ubuf) - uoff) ? (size_t)n
+                                                  : (sizeof(ubuf) - uoff - 1U);
+    }
+    __android_log_print(
+        ANDROID_LOG_INFO, "vita_gl_dump",
+        "LINK proc=%s prog=%u pos=%d uv=%d col=%d va=%d mvp=%d proj=%d mv=%d "
+        "colU=%d cb=%d(mode=%d) samp=%d amask=%d usse=%d",
+        vita_gl_proc_name(), program, p->attr_pos, p->attr_uv, p->attr_col,
+        p->attr_vtx_alpha, p->uni_mvp, p->uni_proj, p->uni_mv, p->uni_color,
+        p->uni_color_blend, p->color_blend_mode, p->num_samplers,
+        p->fs_alpha_mask, p->compiled_fs.valid ? 1 : 0);
+    __android_log_print(ANDROID_LOG_INFO, "vita_gl_dump",
+                        "prog=%u attribs: %s", program, abuf);
+    __android_log_print(ANDROID_LOG_INFO, "vita_gl_dump",
+                        "prog=%u uniforms: %s", program, ubuf);
+    vita_gl_dump_shader_text("VS", program, vs);
+    vita_gl_dump_shader_text("FS", program, fs);
+  }
+#endif
 }
 
 VITA_GL_EXPORT void glValidateProgram(GLuint program) { (void)program; }

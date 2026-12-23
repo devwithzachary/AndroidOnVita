@@ -66,6 +66,7 @@ flowchart LR
 
 ### `v0.3.0` - Bluetooth Audio, Controllers & Everyday Usability
 - **App-specific GLES2 shader & HWUI polish (trace-driven)**: Use live runtime shader/draw dumps to fix Shattered Pixel Dungeon matrix/projection distortion, RetroArch black menu output, NewPipe thumbnail rendering, and remaining HWUI Quick Settings/dialog artifacts.
+- **Software video surface rendering (`YV12` / `YCbCr_420_888` & 16-bit `RGB_565` expansion)**: Add planar YV12/YCbCr_420_888 allocation and conversion plus 16-bit RGB_565 expansion across `gralloc.default`, `hwcomposer.vita`, and `libEGL_vita` so `OMX.google.*` software video decoding works in video apps (such as PBS Kids, NewPipe, and WebView) ahead of `v0.5.0` hardware H.264 decode.
 - **Bluetooth audio & controllers**: Resolve SD8787 `btmrvl_sdio` + `mwifiex_sdio` coexistence and enable Android Bluetooth (`bluetooth.default` + `android.hardware.bluetooth@1.0`) for wireless headphones and DualShock/HID controllers.
 - **Pre-installed media & streaming essentials (NewPipe + Moonlight)**: Bake **NewPipe** (`org.schabi.newpipe`, ~16 MB) and **Moonlight** (`com.limelight`, ~10 MB) into `system.img` alongside F-Droid and Aurora Store (auto-fetched during `docker/scripts/build_android.sh`) so YouTube playback and PC game streaming work out of the box.
 - **Optional Starter Apps Pack (`vita-starter-pack.tar.gz`)**: Build an optional first-boot `/data` auto-install archive (following the same opt-in pattern as `microg-addon.tar.gz`, downloadable/toggleable in `AndroidOnVita.vpk` or copied to `ux0:android/`) bundling larger open-source apps (**RetroArch 32-bit**, **VLC**, **Fennec**, **Termux**) so `system.img` stays lean and pack apps can be updated or uninstalled normally.
@@ -82,6 +83,7 @@ flowchart LR
 - **Motion sensors HAL (`sensors.vita`)**: Expose `LinuxOnVita v2.1.0` 6-axis `SceMotion` IMU + 3-axis compass (`IIO` / `evdev`) to Android for tilt/gyro games, compass, and optional auto-rotate.
 - **`VitaSettings` system app**: Provide a lightweight device-settings app for CPU/power profiles (`111-500 MHz`), PS button LED behavior, rear touchpad mode, model-specific display options, and safe Reboot-to-VitaOS.
 - **Handheld controls polish (virtual cursor & rear touchpad)**: Add an optional right-stick virtual mouse cursor and rear touchpad scroll/disable toggle (e.g. `Select + L/R` and `VitaSettings`) for portrait-designed or tiny-button Android apps.
+- **In-place `userdata.img` storage expansion (`resize2fs`)**: Allow users to start with a smaller `userdata.img` (`2-3 GB`) and safely expand it in place later using `resize2fs` (aligned with `LinuxOnVita v2.2.0`), avoiding sparse-file overhead or corruption risk on exFAT/FAT32.
 
 ### `v0.5.0` - Hardware H.264 Video, Deep Sleep & Power Safety
 - **Hardware H.264 decoding**: Integrate `LinuxOnVita v2.2.0` Toshiba Venezia `v4l2_m2m` (`/dev/video0`) into an Android `OMX` component for low-CPU 544p60/720p60 playback in video apps, WebView, and Moonlight.

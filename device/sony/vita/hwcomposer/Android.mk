@@ -11,6 +11,7 @@ LOCAL_SRC_FILES := \
 
 LOCAL_C_INCLUDES := \
     $(LOCAL_PATH) \
+    $(LOCAL_PATH)/../gles \
     hardware/libhardware/include \
     hardware/libhardware/modules/gralloc
 
