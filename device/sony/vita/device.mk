@@ -48,6 +48,7 @@ PRODUCT_PROPERTY_OVERRIDES += \
 # Pre-compile user-facing system apps to native ARMv7 AOT code (avoid JIT/quicken lag at 444 MHz)
 PRODUCT_DEXPREOPT_SPEED_APPS += \
     Settings \
+    VitaSettings \
     Trebuchet \
     SystemUI \
     LineageSetupWizard \
@@ -107,6 +108,7 @@ PRODUCT_PACKAGES += \
     AuroraStore \
     NewPipe \
     Moonlight \
+    VitaSettings \
     vndk_package \
     libstagefright_soft_aacdec.vendor \
     libstagefright_soft_aacenc.vendor \
