@@ -592,6 +592,16 @@ static int are_keyfiles_present_on_mount(const MountFileStatus *status) {
           status->payload_present && status->loader_present);
 }
 
+static unsigned int get_existing_userdata_mb(const char *mount) {
+  char ud_path[96];
+  snprintf(ud_path, sizeof(ud_path), "%sandroid/userdata.img", mount);
+  int64_t sz = get_file_size(ud_path);
+  if (sz < (256LL * 1024LL * 1024LL)) {
+    return 0U;
+  }
+  return (unsigned int)((uint64_t)sz / (1024ULL * 1024ULL));
+}
+
 static uint64_t compute_required_space_bytes(const char *mount) {
   MountFileStatus st;
   memset(&st, 0, sizeof(st));
@@ -609,6 +619,12 @@ static uint64_t compute_required_space_bytes(const char *mount) {
   }
   if (!st.userdata_img_present) {
     req += (uint64_t)kUserdataSizesMb[g_userdata_size_idx] * 1024ULL * 1024ULL;
+  } else {
+    unsigned int cur_mb = get_existing_userdata_mb(mount);
+    unsigned int target_mb = kUserdataSizesMb[g_userdata_size_idx];
+    if (cur_mb > 0U && target_mb > cur_mb + 16U) {
+      req += (uint64_t)(target_mb - cur_mb) * 1024ULL * 1024ULL;
+    }
   }
   if (!st.cache_img_present) {
     req += 64ULL * 1024ULL * 1024ULL;
@@ -2181,11 +2197,21 @@ static void render_main_ui(const MountFileStatus *status, int installed, int has
 
   gui_draw_md3_text(486, 360, "Data Storage", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
   if (status->userdata_img_present) {
-    char ud_path[96], ud_sz[16], ud_buf[48];
+    char ud_path[96], ud_sz[16], ud_buf[64];
     snprintf(ud_path, sizeof(ud_path), "%sandroid/userdata.img", target_mount);
     format_size((uint64_t)get_file_size(ud_path), ud_sz, sizeof(ud_sz));
-    snprintf(ud_buf, sizeof(ud_buf), "%s (existing)", ud_sz);
-    gui_draw_md3_text(596, 360, ud_buf, MD3_DARK_TERTIARY, MD3_FONT_BODY_MD);
+    unsigned int cur_mb = get_existing_userdata_mb(target_mount);
+    unsigned int target_mb = kUserdataSizesMb[g_userdata_size_idx];
+    if (target_mb > cur_mb + 16U) {
+      snprintf(ud_buf, sizeof(ud_buf), "%s -> %u GB (on boot)", ud_sz, target_mb / 1024U);
+      gui_draw_md3_text(596, 360, ud_buf, MD3_DARK_PRIMARY, MD3_FONT_BODY_MD);
+    } else if (cur_mb + 16U < kUserdataSizesMb[NUM_USERDATA_SIZES - 1]) {
+      snprintf(ud_buf, sizeof(ud_buf), "%s (Tap to expand)", ud_sz);
+      gui_draw_md3_text(596, 360, ud_buf, MD3_DARK_TERTIARY, MD3_FONT_BODY_MD);
+    } else {
+      snprintf(ud_buf, sizeof(ud_buf), "%s (max)", ud_sz);
+      gui_draw_md3_text(596, 360, ud_buf, MD3_DARK_TERTIARY, MD3_FONT_BODY_MD);
+    }
   } else {
     char ud_buf[48];
     snprintf(ud_buf, sizeof(ud_buf), "%u GB (Tap to change)",
@@ -2408,12 +2434,35 @@ int main(int argc, char *argv[]) {
         continue;
       }
 
-      /* Cycle userdata.img size if not yet created */
+      /* Cycle userdata.img size (create size or grow-only in-place expansion) */
       GuiRect r_ud_row = {482, 354, 444, 24};
-      if (!status.userdata_img_present && is_target_mounted &&
+      if (is_target_mounted &&
           g_mounts[g_selected_mount_idx].is_supported &&
           gui_hit_test(&r_ud_row, ts.x, ts.y)) {
-        set_userdata_size_idx(target_mount, g_userdata_size_idx + 1);
+        if (!status.userdata_img_present) {
+          set_userdata_size_idx(target_mount, g_userdata_size_idx + 1);
+        } else {
+          unsigned int cur_mb = get_existing_userdata_mb(target_mount);
+          int next_idx = -1;
+          for (int k = g_userdata_size_idx + 1; k < NUM_USERDATA_SIZES; k++) {
+            if (kUserdataSizesMb[k] > cur_mb + 16U) {
+              next_idx = k;
+              break;
+            }
+          }
+          if (next_idx >= 0) {
+            set_userdata_size_idx(target_mount, next_idx);
+          } else {
+            int base_idx = 0;
+            for (int k = 0; k < NUM_USERDATA_SIZES; k++) {
+              if (kUserdataSizesMb[k] <= cur_mb + 16U) {
+                base_idx = k;
+              }
+            }
+            g_userdata_size_idx = base_idx;
+            save_configured_userdata_mb(target_mount, cur_mb > 0U ? cur_mb : kUserdataSizesMb[base_idx]);
+          }
+        }
         needs_redraw = 1;
         sceKernelDelayThread(120 * 1000);
         continue;

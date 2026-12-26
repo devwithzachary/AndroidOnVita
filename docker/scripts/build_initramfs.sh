@@ -32,22 +32,31 @@ if [ ! -f "_install/bin/busybox" ]; then
     make ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- install
 fi
 
-E2FS_SRC="${SRC_DIR}/lineage/external/e2fsprogs"
+E2FS_VER="1.47.0"
+E2FS_SRC="${SRC_DIR}/e2fsprogs-${E2FS_VER}"
 E2FS_BUILD="${SRC_DIR}/e2fsprogs-build"
-if [ ! -f "${E2FS_BUILD}/misc/mke2fs" ] || [ ! -f "${E2FS_BUILD}/e2fsck/e2fsck" ]; then
-    echo "Compiling static ARMv7 mke2fs and e2fsck..."
+if [ ! -d "${E2FS_SRC}" ]; then
+    echo "Downloading e2fsprogs ${E2FS_VER}..."
+    E2FS_TAR="${SRC_DIR}/e2fsprogs-${E2FS_VER}.tar.xz"
+    curl -fsSL "https://mirrors.edge.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v${E2FS_VER}/e2fsprogs-${E2FS_VER}.tar.xz" -o "${E2FS_TAR}" || \
+        curl -fsSL "https://downloads.sourceforge.net/project/e2fsprogs/e2fsprogs/v${E2FS_VER}/e2fsprogs-${E2FS_VER}.tar.xz" -o "${E2FS_TAR}"
+    tar -xJf "${E2FS_TAR}" -C "${SRC_DIR}"
+    rm -f "${E2FS_TAR}"
+fi
+if [ ! -f "${E2FS_BUILD}/misc/mke2fs" ] || [ ! -f "${E2FS_BUILD}/e2fsck/e2fsck" ] || [ ! -f "${E2FS_BUILD}/resize/resize2fs" ]; then
+    echo "Compiling static ARMv7 mke2fs, e2fsck, and resize2fs..."
+    rm -rf "${E2FS_BUILD}"
     mkdir -p "${E2FS_BUILD}"
     cd "${E2FS_BUILD}"
     CC=arm-linux-gnueabihf-gcc LDFLAGS="-static" "${E2FS_SRC}/configure" \
         --host=arm-linux-gnueabihf \
         --disable-nls --disable-uuidd --disable-fsck --disable-defrag \
         --disable-fuse2fs --disable-elf-shlibs --disable-debugfs \
-        --disable-resizer --disable-imager --disable-testio-debug
+        --disable-imager --disable-testio-debug
     make -j"$(nproc)" libs
-    make -C lib/ext2fs hashmap.o
-    arm-linux-gnueabihf-ar r lib/libext2fs.a lib/ext2fs/hashmap.o
     make -j"$(nproc)" -C misc mke2fs mke2fs.conf
     make -j"$(nproc)" -C e2fsck e2fsck
+    make -j"$(nproc)" -C resize resize2fs
 fi
 
 echo "Compiling static ARMv7 vita-android-splash..."
@@ -66,7 +75,8 @@ arm-linux-gnueabihf-strip -o "${STAGE_DIR}/sbin/vita-android-splash" "${E2FS_BUI
 chmod 755 "${STAGE_DIR}/sbin/vita-android-splash"
 arm-linux-gnueabihf-strip -o "${STAGE_DIR}/sbin/mke2fs" "${E2FS_BUILD}/misc/mke2fs"
 arm-linux-gnueabihf-strip -o "${STAGE_DIR}/sbin/e2fsck" "${E2FS_BUILD}/e2fsck/e2fsck"
-chmod 755 "${STAGE_DIR}/sbin/mke2fs" "${STAGE_DIR}/sbin/e2fsck"
+arm-linux-gnueabihf-strip -o "${STAGE_DIR}/sbin/resize2fs" "${E2FS_BUILD}/resize/resize2fs"
+chmod 755 "${STAGE_DIR}/sbin/mke2fs" "${STAGE_DIR}/sbin/e2fsck" "${STAGE_DIR}/sbin/resize2fs"
 cp "${E2FS_BUILD}/misc/mke2fs.conf" "${STAGE_DIR}/etc/mke2fs.conf"
 
 cp "${BUILD_DIR}/initramfs/init" "${STAGE_DIR}/init"
