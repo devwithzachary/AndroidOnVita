@@ -10,4 +10,31 @@ LOCAL_CERTIFICATE := platform
 LOCAL_PRIVILEGED_MODULE := true
 LOCAL_PROGUARD_ENABLED := disabled
 
+# Remove non-applicable or unused LineageOS/AOSP apps from system.img
+# (saves ~64 MB of SquashFS storage and avoids idle RAM/CPU overhead on PS Vita)
+LOCAL_OVERRIDES_PACKAGES := \
+    AudioFX \
+    BasicDreams \
+    BluetoothMidiService \
+    BuiltInPrintService \
+    Calendar \
+    Camera2 \
+    Contacts \
+    Development \
+    EasterEgg \
+    Email \
+    Exchange2 \
+    LiveWallpapersPicker \
+    LockClock \
+    MmsService \
+    PhotoTable \
+    PicoTts \
+    PrintRecommendationService \
+    PrintSpooler \
+    SharedStorageBackup \
+    Updater \
+    WAPPushManager \
+    WallpaperBackup \
+    WeatherProvider
+
 include $(BUILD_PACKAGE)

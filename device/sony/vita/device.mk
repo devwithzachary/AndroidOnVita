@@ -62,7 +62,6 @@ PRODUCT_DEXPREOPT_SPEED_APPS += \
     Jelly \
     Eleven \
     Terminal \
-    Contacts \
     LineageSettingsProvider \
     SettingsProvider
 
@@ -171,6 +170,7 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/bin/vita_reboot_vitaos.sh:$(TARGET_COPY_OUT_VENDOR)/bin/vita_reboot_vitaos.sh \
     $(LOCAL_PATH)/bin/vita_export_diag.sh:$(TARGET_COPY_OUT_VENDOR)/bin/vita_export_diag.sh \
     $(LOCAL_PATH)/bin/vita_init_usb.sh:$(TARGET_COPY_OUT_VENDOR)/bin/vita_init_usb.sh \
+    $(LOCAL_PATH)/bin/vita_safety_monitor.sh:$(TARGET_COPY_OUT_VENDOR)/bin/vita_safety_monitor.sh \
     $(LOCAL_PATH)/firmware/mrvl/sd8787_uapsta.bin:$(TARGET_COPY_OUT_VENDOR)/firmware/mrvl/sd8787_uapsta.bin
 
 # Handheld / Wi-Fi tablet hardware feature declarations (no telephony)
