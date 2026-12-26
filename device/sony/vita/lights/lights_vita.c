@@ -147,6 +147,13 @@ static int set_light_ps_led(struct light_device_t *dev,
     return 0;
 }
 
+static int set_light_noop(struct light_device_t *dev,
+                          const struct light_state_t *state) {
+    (void)dev;
+    (void)state;
+    return 0;
+}
+
 static int close_lights(struct hw_device_t *dev) {
     free(dev);
     return 0;
@@ -163,6 +170,9 @@ static int open_lights(const struct hw_module_t *module, const char *name,
                strcmp(name, LIGHT_ID_ATTENTION) == 0 ||
                strcmp(name, LIGHT_ID_BATTERY) == 0) {
         set_fn = set_light_ps_led;
+    } else if (strcmp(name, LIGHT_ID_BUTTONS) == 0 ||
+               strcmp(name, LIGHT_ID_KEYBOARD) == 0) {
+        set_fn = set_light_noop;
     } else {
         return -EINVAL;
     }

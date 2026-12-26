@@ -95,6 +95,9 @@ PRODUCT_PACKAGES += \
     android.hardware.light@2.0-impl \
     android.hardware.light@2.0-service \
     lights.vita \
+    android.hardware.memtrack@1.0-impl \
+    android.hardware.memtrack@1.0-service \
+    memtrack.vita \
     android.hardware.drm@1.0-impl \
     android.hardware.drm@1.0-service \
     FDroid \
