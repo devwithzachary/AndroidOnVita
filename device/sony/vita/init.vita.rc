@@ -1,4 +1,5 @@
 # Android init script for PlayStation Vita (Linux 6.12)
+import /vendor/etc/init/hw/init.vita.usb.rc
 
 on early-init
     # Mount BinderFS and expose standard binder device nodes

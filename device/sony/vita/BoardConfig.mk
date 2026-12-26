@@ -29,7 +29,7 @@ TARGET_USERIMAGES_SPARSE_EXT_DISABLED := true
 TARGET_USES_MKE2FS := true
 
 # Root mount point for SD2Vita handoff from Stage-1 initramfs
-BOARD_ROOT_EXTRA_FOLDERS += vita_storage
+BOARD_ROOT_EXTRA_FOLDERS += vita_storage config
 
 # Treble / VNDK / VINTF
 BOARD_VNDK_VERSION := current
