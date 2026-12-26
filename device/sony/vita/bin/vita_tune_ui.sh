@@ -67,3 +67,14 @@ if [ -f /vita_storage/android/microg-addon.tar.gz ] && [ ! -f /data/vendor/vita_
     fi
     rm -rf /data/local/tmp/microg
 fi
+
+if [ -f /vita_storage/android/vita-starter-pack.tar.gz ] && [ ! -f /data/vendor/vita_starter_pack_installed ]; then
+    mkdir -p /data/local/tmp/starter_pack
+    if tar -xzf /vita_storage/android/vita-starter-pack.tar.gz -C /data/local/tmp/starter_pack; then
+        for apk in /data/local/tmp/starter_pack/*.apk; do
+            [ -f "$apk" ] && pm install -r "$apk" >/dev/null 2>&1 || true
+        done
+        touch /data/vendor/vita_starter_pack_installed
+    fi
+    rm -rf /data/local/tmp/starter_pack
+fi

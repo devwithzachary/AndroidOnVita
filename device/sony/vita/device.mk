@@ -102,6 +102,8 @@ PRODUCT_PACKAGES += \
     android.hardware.drm@1.0-service \
     FDroid \
     AuroraStore \
+    NewPipe \
+    Moonlight \
     vndk_package \
     libstagefright_soft_aacdec.vendor \
     libstagefright_soft_aacenc.vendor \

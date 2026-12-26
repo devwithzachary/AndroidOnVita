@@ -51,6 +51,9 @@ cp "${ANDROID_OUT}/vendor.img" "${RELEASE_DIR}/vendor.img"
 if [ -f "${OUT_DIR}/microg-addon.tar.gz" ]; then
     cp "${OUT_DIR}/microg-addon.tar.gz" "${RELEASE_DIR}/microg-addon.tar.gz"
 fi
+if [ -f "${OUT_DIR}/vita-starter-pack.tar.gz" ]; then
+    cp "${OUT_DIR}/vita-starter-pack.tar.gz" "${RELEASE_DIR}/vita-starter-pack.tar.gz"
+fi
 
 (
     cd "${RELEASE_DIR}"
@@ -59,6 +62,9 @@ fi
     sha256sum vendor.img > vendor.img.sha256
     if [ -f microg-addon.tar.gz ]; then
         sha256sum microg-addon.tar.gz > microg-addon.tar.gz.sha256
+    fi
+    if [ -f vita-starter-pack.tar.gz ]; then
+        sha256sum vita-starter-pack.tar.gz > vita-starter-pack.tar.gz.sha256
     fi
 )
 
@@ -100,7 +106,8 @@ Option B: Offline PC/SD Card Transfer (This Archive)
 1. Install AndroidOnVita.vpk via VitaShell.
 2. Copy the entire android/ folder from this archive to ux0:android/ on your PS Vita.
 3. (Optional) To add microG, copy microg-addon.tar.gz to ux0:android/ before booting.
-4. Launch AndroidOnVita and select Boot Android.
+4. (Optional) To auto-install RetroArch, VLC, Fennec, and Termux, copy vita-starter-pack.tar.gz to ux0:android/ before booting.
+5. Launch AndroidOnVita and select Boot Android.
 
 Notes:
 - userdata.img and cache.img are created automatically on first boot.

@@ -22,6 +22,7 @@ usage() {
     echo "  sync           - Sync LineageOS 15.1 source tree (sources/lineage/)"
     echo "  android        - Build LineageOS 15.1 system.img and vendor.img"
     echo "  microg         - Build optional microG addon archive (output/microg-addon.tar.gz)"
+    echo "  starter-pack   - Build optional Starter Apps Pack archive (output/vita-starter-pack.tar.gz)"
     echo "  test-apps      - Download and verify 10-app test pack (output/test-apps/)"
     echo "  install-tests  - Install test app pack over ADB (optional IP [--reinstall])"
     echo "  bench          - Run automated ADB benchmarks and bug scan"
@@ -137,6 +138,10 @@ case "${CMD}" in
     microg)
         chmod +x "${ROOT_DIR}/scripts/build_microg_addon.sh"
         "${ROOT_DIR}/scripts/build_microg_addon.sh"
+        ;;
+    starter-pack)
+        chmod +x "${ROOT_DIR}/scripts/build_starter_pack.sh"
+        "${ROOT_DIR}/scripts/build_starter_pack.sh"
         ;;
     test-apps)
         chmod +x "${ROOT_DIR}/scripts/fetch_test_apps.py"
