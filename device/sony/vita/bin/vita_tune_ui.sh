@@ -78,3 +78,6 @@ if [ -f /vita_storage/android/vita-starter-pack.tar.gz ] && [ ! -f /data/vendor/
     fi
     rm -rf /data/local/tmp/starter_pack
 fi
+
+/system/bin/sh /vendor/bin/vita_mount_shared.sh >/dev/null 2>&1 || true
+am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/VitaShared >/dev/null 2>&1 || true

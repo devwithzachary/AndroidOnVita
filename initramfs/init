@@ -46,11 +46,12 @@ TRIES=0
 while [ "${TRIES}" -lt 30 ]; do
     for dev in /dev/mmcblk2p* /dev/mmcblk1p* /dev/mmcblk2 /dev/mmcblk1 /dev/mmcblk0p*; do
         [ -b "${dev}" ] || continue
-        if mount -o rw,noatime "${dev}" /mnt/vita 2>/dev/null || \
-           mount -t exfat -o rw,noatime "${dev}" /mnt/vita 2>/dev/null || \
-           mount -t vfat -o rw,noatime "${dev}" /mnt/vita 2>/dev/null; then
+        if mount -t exfat -o rw,noatime,uid=1023,gid=1023,umask=0000 "${dev}" /mnt/vita 2>/dev/null || \
+           mount -t vfat -o rw,noatime,uid=1023,gid=1023,umask=0000 "${dev}" /mnt/vita 2>/dev/null || \
+           mount -o rw,noatime "${dev}" /mnt/vita 2>/dev/null; then
             if [ -d /mnt/vita/android ]; then
                 VITA_MNT_DEV="${dev}"
+                mkdir -p /mnt/vita/android/shared 2>/dev/null || true
                 break 2
             fi
             umount /mnt/vita 2>/dev/null || true
@@ -64,11 +65,11 @@ done
 if [ -z "${VITA_MNT_DEV}" ]; then
     for dev in /dev/mmcblk2p1 /dev/mmcblk1p1 /dev/mmcblk2 /dev/mmcblk1; do
         [ -b "${dev}" ] || continue
-        if mount -o rw,noatime "${dev}" /mnt/vita 2>/dev/null || \
-           mount -t exfat -o rw,noatime "${dev}" /mnt/vita 2>/dev/null || \
-           mount -t vfat -o rw,noatime "${dev}" /mnt/vita 2>/dev/null; then
+        if mount -t exfat -o rw,noatime,uid=1023,gid=1023,umask=0000 "${dev}" /mnt/vita 2>/dev/null || \
+           mount -t vfat -o rw,noatime,uid=1023,gid=1023,umask=0000 "${dev}" /mnt/vita 2>/dev/null || \
+           mount -o rw,noatime "${dev}" /mnt/vita 2>/dev/null; then
             VITA_MNT_DEV="${dev}"
-            mkdir -p /mnt/vita/android 2>/dev/null || true
+            mkdir -p /mnt/vita/android/shared 2>/dev/null || true
             break
         fi
     done

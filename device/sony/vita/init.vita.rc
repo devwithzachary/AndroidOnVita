@@ -109,8 +109,10 @@ on post-fs-data
     mkdir /data/vendor/wifi/wpa 0770 wifi wifi
     mkdir /data/vendor/wifi/wpa/sockets 0770 wifi wifi
     mkdir /vita_storage/android/logs 0775 root log
+    mkdir /vita_storage/android/shared 0775 media_rw media_rw
     rm /vita_storage/android/logs/android_logcat.log
     start vita_logcat
+    start vita_mount_shared
 
 on boot
     write /dev/vita-splash.msg "Starting LineageOS UI..."
@@ -153,7 +155,42 @@ on property:ro.debuggable=1
     stop console
 
 on property:sys.shutdown.requested=*
+    stop vita_logcat
     exec -- /system/bin/sync
+
+on property:sys.powerctl=*
+    stop vita_logcat
+    exec -- /system/bin/sync
+
+on property:vendor.vita.export_diag=1
+    start vita_export_diag
+
+on property:vendor.vita.reboot_vitaos=1
+    start vita_reboot_vitaos
+
+service vita_mount_shared /system/bin/sh /vendor/bin/vita_mount_shared.sh
+    class late_start
+    user root
+    group root media_rw
+    oneshot
+    disabled
+    seclabel u:r:init:s0
+
+service vita_export_diag /system/bin/sh /vendor/bin/vita_export_diag.sh
+    class late_start
+    user root
+    group root log
+    oneshot
+    disabled
+    seclabel u:r:init:s0
+
+service vita_reboot_vitaos /system/bin/sh /vendor/bin/vita_reboot_vitaos.sh
+    class late_start
+    user root
+    group root log
+    oneshot
+    disabled
+    seclabel u:r:init:s0
 
 service vita_logcat /system/bin/logcat -v threadtime -f /vita_storage/android/logs/android_logcat.log
     class main

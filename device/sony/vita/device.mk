@@ -158,6 +158,9 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/keylayout/PlayStation_Vita_Buttons__Syscon_.kl:$(TARGET_COPY_OUT_VENDOR)/usr/keylayout/PlayStation_Vita_Buttons__Syscon_.kl \
     $(LOCAL_PATH)/idc/PlayStation_Vita_Touchscreen__Syscon_.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/PlayStation_Vita_Touchscreen__Syscon_.idc \
     $(LOCAL_PATH)/bin/vita_tune_ui.sh:$(TARGET_COPY_OUT_VENDOR)/bin/vita_tune_ui.sh \
+    $(LOCAL_PATH)/bin/vita_mount_shared.sh:$(TARGET_COPY_OUT_VENDOR)/bin/vita_mount_shared.sh \
+    $(LOCAL_PATH)/bin/vita_reboot_vitaos.sh:$(TARGET_COPY_OUT_VENDOR)/bin/vita_reboot_vitaos.sh \
+    $(LOCAL_PATH)/bin/vita_export_diag.sh:$(TARGET_COPY_OUT_VENDOR)/bin/vita_export_diag.sh \
     $(LOCAL_PATH)/firmware/mrvl/sd8787_uapsta.bin:$(TARGET_COPY_OUT_VENDOR)/firmware/mrvl/sd8787_uapsta.bin
 
 # Handheld / Wi-Fi tablet hardware feature declarations (no telephony)
