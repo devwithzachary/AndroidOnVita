@@ -26,6 +26,8 @@ usage() {
     echo "  test-apps      - Download and verify 10-app test pack (output/test-apps/)"
     echo "  install-tests  - Install test app pack over ADB (optional IP [--reinstall])"
     echo "  bench          - Run automated ADB benchmarks and bug scan"
+    echo "  bench-app      - Build standalone VitaBench reference APK (output/VitaBench.apk)"
+    echo "  ref-bench      - Run automated VitaBench 2D/3D/Video/System suite over ADB"
     echo "  release <ver>  - Package VPK, OS images, and offline release zip (output/release/)"
     echo "  shell-kernel   - Open an interactive shell in ${KERNEL_IMAGE}"
     echo "  shell-android  - Open an interactive shell in ${ANDROID_IMAGE}"
@@ -154,6 +156,15 @@ case "${CMD}" in
     bench)
         chmod +x "${ROOT_DIR}/scripts/run_android_benchmarks.py"
         python3 "${ROOT_DIR}/scripts/run_android_benchmarks.py" "$@"
+        ;;
+    bench-app)
+        chmod +x "${ROOT_DIR}/scripts/generate_test_video.sh"
+        "${ROOT_DIR}/scripts/generate_test_video.sh"
+        run_in_android_docker yes /build/docker/scripts/build_vitabench.sh
+        ;;
+    ref-bench)
+        chmod +x "${ROOT_DIR}/scripts/run_vita_bench.py"
+        python3 "${ROOT_DIR}/scripts/run_vita_bench.py" "$@"
         ;;
     release)
         chmod +x "${ROOT_DIR}/scripts/package_release.sh"
