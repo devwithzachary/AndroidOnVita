@@ -39,17 +39,26 @@ def run_adb(adb_bin: str, serial: str | None, *args: str, timeout: int = 30) -> 
 
 
 def resolve_serial(adb_bin: str, target: str | None) -> str:
+    dev_proc = subprocess.run([adb_bin, "devices"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=15, check=False)
+    connected = [ln.strip().split("\t")[0] for ln in dev_proc.stdout.splitlines()[1:] if ln.strip() and "\tdevice" in ln]
     if target:
+        if target in connected:
+            return target
         ep = target if ":" in target else f"{target}:5555"
         print(f"Connecting to {ep}...")
         proc = subprocess.run([adb_bin, "connect", ep], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=20, check=False)
-        print((proc.stdout + proc.stderr).strip())
+        msg = (proc.stdout + proc.stderr).strip()
+        print(msg)
+        low = msg.lower()
+        if any(err in low for err in ("unable to connect", "failed to connect", "cannot connect")):
+            raise RuntimeError(f"ADB device {ep} is unreachable: {msg}")
+        state = subprocess.run([adb_bin, "-s", ep, "get-state"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=10, check=False)
+        if state.returncode != 0 or state.stdout.strip() != "device":
+            raise RuntimeError(f"ADB device {ep} is not ready (state: {(state.stdout + state.stderr).strip()})")
         return ep
-    proc = subprocess.run([adb_bin, "devices"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=15, check=False)
-    lines = [ln.strip() for ln in proc.stdout.splitlines()[1:] if ln.strip() and "\tdevice" in ln]
-    if len(lines) == 1:
-        return lines[0].split("\t")[0]
-    raise RuntimeError("Pass a Vita IP[:port] or connect a single ADB device")
+    if len(connected) == 1:
+        return connected[0]
+    raise RuntimeError("Pass a Vita IP[:port], USB serial, or connect a single ADB device")
 
 
 def capture_screenshot(adb_bin: str, serial: str, out_path: Path) -> None:

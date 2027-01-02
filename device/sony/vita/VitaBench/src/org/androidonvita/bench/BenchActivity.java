@@ -386,7 +386,16 @@ public class BenchActivity extends Activity {
         new Thread(task).start();
     }
 
-    private void completeTest(BenchResult result) {
+    private void completeTest(final BenchResult result) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    completeTest(result);
+                }
+            });
+            return;
+        }
         mResults.add(result);
         String line = result.formatShort();
         Log.i(TAG, "VITABENCH_SCENE_DONE " + result.id + " " + result.status + " " + line);
