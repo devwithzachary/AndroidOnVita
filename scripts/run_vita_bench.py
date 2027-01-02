@@ -165,6 +165,7 @@ def main() -> int:
         if inst.returncode != 0 or "Success" not in (inst.stdout + inst.stderr):
             print(inst.stdout + inst.stderr, file=sys.stderr)
             return 1
+        run_adb(adb_bin, serial, "shell", "pm", "grant", PKG, "android.permission.WRITE_EXTERNAL_STORAGE")
 
     remote_video = ""
     if args.video:

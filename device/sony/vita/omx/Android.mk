@@ -15,7 +15,9 @@ LOCAL_C_INCLUDES := \
     frameworks/av/media/libstagefright/include \
     frameworks/native/headers/media_plugin \
     frameworks/native/headers/media_plugin/media/openmax \
-    frameworks/native/include/media/openmax
+    frameworks/native/include/media/openmax \
+    hardware/libhardware/include \
+    system/core/include
 
 LOCAL_HEADER_LIBRARIES := \
     media_plugin_headers
@@ -26,7 +28,8 @@ LOCAL_SHARED_LIBRARIES := \
     libstagefright_foundation \
     libutils \
     liblog \
-    libcutils
+    libcutils \
+    libhardware
 
 LOCAL_CFLAGS := \
     -Wall \

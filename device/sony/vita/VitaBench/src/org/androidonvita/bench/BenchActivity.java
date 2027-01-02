@@ -457,13 +457,24 @@ public class BenchActivity extends Activity {
             root.put("summary", sumObj);
             root.put("tests", testsJson);
 
+            File extDir = getExternalFilesDir(null);
             File outFile = new File(mOutJsonPath);
-            if (outFile.getParentFile() != null) {
-                outFile.getParentFile().mkdirs();
+            try {
+                if (outFile.getParentFile() != null) {
+                    outFile.getParentFile().mkdirs();
+                }
+                FileOutputStream fos = new FileOutputStream(outFile);
+                fos.write(root.toString(2).getBytes("UTF-8"));
+                fos.close();
+            } catch (Exception firstErr) {
+                File fallbackDir = (extDir != null) ? extDir : getFilesDir();
+                fallbackDir.mkdirs();
+                outFile = new File(fallbackDir, "vitabench_result.json");
+                mOutJsonPath = outFile.getAbsolutePath();
+                FileOutputStream fos = new FileOutputStream(outFile);
+                fos.write(root.toString(2).getBytes("UTF-8"));
+                fos.close();
             }
-            FileOutputStream fos = new FileOutputStream(outFile);
-            fos.write(root.toString(2).getBytes("UTF-8"));
-            fos.close();
         } catch (Exception e) {
             Log.e(TAG, "Failed writing JSON report: " + e.getMessage());
         }

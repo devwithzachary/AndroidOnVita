@@ -13,7 +13,11 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <hardware/gralloc.h>
+#include <hardware/hardware.h>
+#include <media/hardware/HardwareAPI.h>
 #include <media/stagefright/MediaDefs.h>
+#include <system/graphics.h>
 
 namespace android {
 
@@ -58,16 +62,220 @@ VitaVeneziaAVCDec::VitaVeneziaAVCDec(
       mSentEOS(false),
       mSawVclSinceCsd(false),
       mNeedCsdResend(false),
+      mNativeBuffersEnabled(false),
       mCapWidth(320),
       mCapHeight(240),
       mCapSizeImage((320 * 240 * 3) / 2),
-      mInFlightFrames(0) {
+      mInFlightFrames(0),
+      mGralloc(nullptr) {
     initPorts(1 /* numMinInputBuffers */, kNumInputBuffers, kInputBufSize,
               1 /* numMinOutputBuffers */, kNumOutputBuffers, MEDIA_MIMETYPE_VIDEO_AVC);
 }
 
 VitaVeneziaAVCDec::~VitaVeneziaAVCDec() {
     teardownV4L2();
+}
+
+OMX_ERRORTYPE VitaVeneziaAVCDec::getExtensionIndex(
+        const char *name, OMX_INDEXTYPE *index) {
+    if (name == nullptr || index == nullptr) {
+        return OMX_ErrorBadParameter;
+    }
+    if (!strcmp(name, "OMX.google.android.index.enableAndroidNativeBuffers")) {
+        *index = static_cast<OMX_INDEXTYPE>(kEnableAndroidNativeBuffersIndex);
+        return OMX_ErrorNone;
+    }
+    if (!strcmp(name, "OMX.google.android.index.getAndroidNativeBufferUsage")) {
+        *index = static_cast<OMX_INDEXTYPE>(kGetAndroidNativeBufferUsageIndex);
+        return OMX_ErrorNone;
+    }
+    if (!strcmp(name, "OMX.google.android.index.useAndroidNativeBuffer2")) {
+        *index = static_cast<OMX_INDEXTYPE>(kUseAndroidNativeBuffer2Index);
+        return OMX_ErrorNone;
+    }
+    return SoftVideoDecoderOMXComponent::getExtensionIndex(name, index);
+}
+
+OMX_ERRORTYPE VitaVeneziaAVCDec::internalGetParameter(
+        OMX_INDEXTYPE index, OMX_PTR params) {
+    const int32_t indexFull = index;
+    switch (indexFull) {
+        case kGetAndroidNativeBufferUsageIndex:
+        {
+            GetAndroidNativeBufferUsageParams *usageParams =
+                    static_cast<GetAndroidNativeBufferUsageParams *>(params);
+            if (!isValidOMXParam(usageParams)) {
+                return OMX_ErrorBadParameter;
+            }
+            if (usageParams->nPortIndex != kOutputPortIndex) {
+                return OMX_ErrorBadPortIndex;
+            }
+            usageParams->nUsage = GRALLOC_USAGE_SW_WRITE_OFTEN | GRALLOC_USAGE_SW_READ_OFTEN;
+            return OMX_ErrorNone;
+        }
+        case OMX_IndexParamVideoPortFormat:
+        {
+            OMX_VIDEO_PARAM_PORTFORMATTYPE *formatParams =
+                    static_cast<OMX_VIDEO_PARAM_PORTFORMATTYPE *>(params);
+            if (!isValidOMXParam(formatParams)) {
+                return OMX_ErrorBadParameter;
+            }
+            if (mNativeBuffersEnabled && formatParams->nPortIndex == kOutputPortIndex) {
+                if (formatParams->nIndex > 0) {
+                    return OMX_ErrorNoMore;
+                }
+                formatParams->eCompressionFormat = OMX_VIDEO_CodingUnused;
+                formatParams->eColorFormat =
+                        static_cast<OMX_COLOR_FORMATTYPE>(HAL_PIXEL_FORMAT_YV12);
+                formatParams->xFramerate = 0;
+                return OMX_ErrorNone;
+            }
+            break;
+        }
+        default:
+            break;
+    }
+    return SoftVideoDecoderOMXComponent::internalGetParameter(index, params);
+}
+
+OMX_ERRORTYPE VitaVeneziaAVCDec::internalSetParameter(
+        OMX_INDEXTYPE index, const OMX_PTR params) {
+    const int32_t indexFull = index;
+    switch (indexFull) {
+        case kEnableAndroidNativeBuffersIndex:
+        {
+            const EnableAndroidNativeBuffersParams *nbParams =
+                    static_cast<const EnableAndroidNativeBuffersParams *>(params);
+            if (!isValidOMXParam(nbParams)) {
+                return OMX_ErrorBadParameter;
+            }
+            if (nbParams->nPortIndex != kOutputPortIndex) {
+                return OMX_ErrorBadPortIndex;
+            }
+            mNativeBuffersEnabled = (nbParams->enable != OMX_FALSE);
+            OMX_PARAM_PORTDEFINITIONTYPE *outDef =
+                    &editPortInfo(kOutputPortIndex)->mDef;
+            outDef->format.video.eColorFormat = mNativeBuffersEnabled
+                    ? static_cast<OMX_COLOR_FORMATTYPE>(HAL_PIXEL_FORMAT_YV12)
+                    : OMX_COLOR_FormatYUV420Planar;
+            ALOGI("AndroidNativeBuffers %s on output port (fmt=0x%x)",
+                  mNativeBuffersEnabled ? "enabled" : "disabled",
+                  outDef->format.video.eColorFormat);
+            return OMX_ErrorNone;
+        }
+        case OMX_IndexParamVideoPortFormat:
+        {
+            const OMX_VIDEO_PARAM_PORTFORMATTYPE *formatParams =
+                    static_cast<const OMX_VIDEO_PARAM_PORTFORMATTYPE *>(params);
+            if (!isValidOMXParam(formatParams)) {
+                return OMX_ErrorBadParameter;
+            }
+            if (mNativeBuffersEnabled && formatParams->nPortIndex == kOutputPortIndex) {
+                if (formatParams->eCompressionFormat == OMX_VIDEO_CodingUnused &&
+                    (formatParams->eColorFormat ==
+                            static_cast<OMX_COLOR_FORMATTYPE>(HAL_PIXEL_FORMAT_YV12) ||
+                     formatParams->eColorFormat == OMX_COLOR_FormatYUV420Planar)) {
+                    return OMX_ErrorNone;
+                }
+                return OMX_ErrorUnsupportedSetting;
+            }
+            break;
+        }
+        case OMX_IndexParamPortDefinition:
+        {
+            const OMX_PARAM_PORTDEFINITIONTYPE *newParams =
+                    static_cast<const OMX_PARAM_PORTDEFINITIONTYPE *>(params);
+            if (!isValidOMXParam(newParams)) {
+                return OMX_ErrorBadParameter;
+            }
+            OMX_ERRORTYPE err = SoftVideoDecoderOMXComponent::internalSetParameter(index, params);
+            if (err == OMX_ErrorNone && mNativeBuffersEnabled &&
+                newParams->nPortIndex == kOutputPortIndex) {
+                editPortInfo(kOutputPortIndex)->mDef.format.video.eColorFormat =
+                        static_cast<OMX_COLOR_FORMATTYPE>(HAL_PIXEL_FORMAT_YV12);
+            }
+            return err;
+        }
+        default:
+            break;
+    }
+    return SoftVideoDecoderOMXComponent::internalSetParameter(index, params);
+}
+
+void VitaVeneziaAVCDec::updatePortDefinitions(bool updateCrop, bool updateInputSize) {
+    SoftVideoDecoderOMXComponent::updatePortDefinitions(updateCrop, updateInputSize);
+    if (mNativeBuffersEnabled) {
+        editPortInfo(kOutputPortIndex)->mDef.format.video.eColorFormat =
+                static_cast<OMX_COLOR_FORMATTYPE>(HAL_PIXEL_FORMAT_YV12);
+    }
+}
+
+bool VitaVeneziaAVCDec::writeFrameToGraphicBuffer(
+        buffer_handle_t handle,
+        const uint8_t *srcY,
+        const uint8_t *srcU,
+        const uint8_t *srcV) {
+    if (handle == nullptr) {
+        return false;
+    }
+    if (mGralloc == nullptr) {
+        const hw_module_t *mod = nullptr;
+        if (hw_get_module(GRALLOC_HARDWARE_MODULE_ID, &mod) != 0 || mod == nullptr) {
+            ALOGE("Failed to open gralloc module");
+            return false;
+        }
+        mGralloc = reinterpret_cast<const gralloc_module_t *>(mod);
+    }
+
+    uint32_t copyW = (mCropWidth > 0 && mCropWidth <= mCapWidth) ? mCropWidth : mCapWidth;
+    uint32_t copyH = (mCropHeight > 0 && mCropHeight <= mCapHeight) ? mCropHeight : mCapHeight;
+
+    struct android_ycbcr ycbcr;
+    memset(&ycbcr, 0, sizeof(ycbcr));
+    if (mGralloc->lock_ycbcr == nullptr) {
+        ALOGE("gralloc module missing lock_ycbcr");
+        return false;
+    }
+    int err = mGralloc->lock_ycbcr(
+            mGralloc, handle, GRALLOC_USAGE_SW_WRITE_OFTEN, 0, 0,
+            static_cast<int>(copyW), static_cast<int>(copyH), &ycbcr);
+    if (err != 0 || ycbcr.y == nullptr || ycbcr.cb == nullptr || ycbcr.cr == nullptr) {
+        ALOGE("gralloc lock_ycbcr failed: %d", err);
+        return false;
+    }
+
+    uint8_t *dstY = static_cast<uint8_t *>(ycbcr.y);
+    uint8_t *dstU = static_cast<uint8_t *>(ycbcr.cb);
+    uint8_t *dstV = static_cast<uint8_t *>(ycbcr.cr);
+    size_t srcYStride = mCapWidth;
+    size_t srcUVStride = mCapWidth / 2;
+    size_t halfW = copyW / 2;
+    size_t halfH = copyH / 2;
+
+    for (size_t r = 0; r < copyH; ++r) {
+        memcpy(dstY + r * ycbcr.ystride, srcY + r * srcYStride, copyW);
+    }
+    if (ycbcr.chroma_step == 1) {
+        for (size_t r = 0; r < halfH; ++r) {
+            memcpy(dstU + r * ycbcr.cstride, srcU + r * srcUVStride, halfW);
+            memcpy(dstV + r * ycbcr.cstride, srcV + r * srcUVStride, halfW);
+        }
+    } else {
+        size_t step = ycbcr.chroma_step;
+        for (size_t r = 0; r < halfH; ++r) {
+            const uint8_t *su = srcU + r * srcUVStride;
+            const uint8_t *sv = srcV + r * srcUVStride;
+            uint8_t *du = dstU + r * ycbcr.cstride;
+            uint8_t *dv = dstV + r * ycbcr.cstride;
+            for (size_t c = 0; c < halfW; ++c) {
+                du[c * step] = su[c];
+                dv[c * step] = sv[c];
+            }
+        }
+    }
+
+    mGralloc->unlock(mGralloc, handle);
+    return true;
 }
 
 bool VitaVeneziaAVCDec::isFatalFdError(int err) {
@@ -511,30 +719,56 @@ bool VitaVeneziaAVCDec::dequeueOneFrame(List<BufferInfo *> &outQueue, bool *emit
 
     size_t ySize = static_cast<size_t>(mCapWidth) * static_cast<size_t>(mCapHeight);
     size_t uvSize = ySize / 4;
-    size_t expectedDst = (static_cast<size_t>(outputBufferWidth()) *
-                          static_cast<size_t>(outputBufferHeight()) * 3) / 2;
-    if (buf.bytesused >= ySize + uvSize * 2 && outHeader->nAllocLen >= expectedDst) {
-        const uint8_t *srcY = static_cast<const uint8_t *>(mCapBufs[buf.index].addr);
-        const uint8_t *srcU = srcY + ySize;
-        const uint8_t *srcV = srcU + uvSize;
-        copyYV12FrameToOutputBuffer(
-                outHeader->pBuffer, srcY, srcU, srcV,
-                mCapWidth, mCapWidth / 2, mCapWidth / 2);
-        outHeader->nFilledLen = static_cast<OMX_U32>(expectedDst);
-        outHeader->nOffset = 0;
-        outHeader->nFlags = 0;
-        outHeader->nTimeStamp = static_cast<OMX_TICKS>(buf.timestamp.tv_sec) * 1000000LL +
-                                static_cast<OMX_TICKS>(buf.timestamp.tv_usec);
-        if (mInFlightFrames > 0) {
-            mInFlightFrames--;
+    if (mNativeBuffersEnabled) {
+        if (buf.bytesused >= ySize + uvSize * 2) {
+            const uint8_t *srcY = static_cast<const uint8_t *>(mCapBufs[buf.index].addr);
+            const uint8_t *srcU = srcY + ySize;
+            const uint8_t *srcV = srcU + uvSize;
+            buffer_handle_t handle = reinterpret_cast<buffer_handle_t>(outHeader->pBuffer);
+            if (writeFrameToGraphicBuffer(handle, srcY, srcU, srcV)) {
+                outHeader->nFilledLen = outHeader->nAllocLen > 0 ? outHeader->nAllocLen : 1;
+                outHeader->nOffset = 0;
+                outHeader->nFlags = 0;
+                outHeader->nTimeStamp = static_cast<OMX_TICKS>(buf.timestamp.tv_sec) * 1000000LL +
+                                        static_cast<OMX_TICKS>(buf.timestamp.tv_usec);
+                if (mInFlightFrames > 0) {
+                    mInFlightFrames--;
+                }
+                outQueue.erase(outIt);
+                outInfo->mOwnedByUs = false;
+                notifyFillBufferDone(outHeader);
+                *emitted = true;
+            }
+        } else {
+            ALOGW("Capture frame too small for ANWBuffer: bytesused=%u ySize=%zu",
+                  buf.bytesused, ySize);
         }
-        outQueue.erase(outIt);
-        outInfo->mOwnedByUs = false;
-        notifyFillBufferDone(outHeader);
-        *emitted = true;
     } else {
-        ALOGW("Capture frame size mismatch: bytesused=%u ySize=%zu allocLen=%u expected=%zu",
-              buf.bytesused, ySize, outHeader->nAllocLen, expectedDst);
+        size_t expectedDst = (static_cast<size_t>(outputBufferWidth()) *
+                              static_cast<size_t>(outputBufferHeight()) * 3) / 2;
+        if (buf.bytesused >= ySize + uvSize * 2 && outHeader->nAllocLen >= expectedDst) {
+            const uint8_t *srcY = static_cast<const uint8_t *>(mCapBufs[buf.index].addr);
+            const uint8_t *srcU = srcY + ySize;
+            const uint8_t *srcV = srcU + uvSize;
+            copyYV12FrameToOutputBuffer(
+                    outHeader->pBuffer, srcY, srcU, srcV,
+                    mCapWidth, mCapWidth / 2, mCapWidth / 2);
+            outHeader->nFilledLen = static_cast<OMX_U32>(expectedDst);
+            outHeader->nOffset = 0;
+            outHeader->nFlags = 0;
+            outHeader->nTimeStamp = static_cast<OMX_TICKS>(buf.timestamp.tv_sec) * 1000000LL +
+                                    static_cast<OMX_TICKS>(buf.timestamp.tv_usec);
+            if (mInFlightFrames > 0) {
+                mInFlightFrames--;
+            }
+            outQueue.erase(outIt);
+            outInfo->mOwnedByUs = false;
+            notifyFillBufferDone(outHeader);
+            *emitted = true;
+        } else {
+            ALOGW("Capture frame size mismatch: bytesused=%u ySize=%zu allocLen=%u expected=%zu",
+                  buf.bytesused, ySize, outHeader->nAllocLen, expectedDst);
+        }
     }
 
     if (xioctl(mFd, VIDIOC_QBUF, &buf) == 0) {
