@@ -63,6 +63,11 @@ configs/wifi.conf
 *.d
 !*.d/
 
+# Python bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+
 # Editor and IDE directories
 .vscode/
 .idea/

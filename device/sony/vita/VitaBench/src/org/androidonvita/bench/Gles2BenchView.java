@@ -101,6 +101,7 @@ public class Gles2BenchView extends GLSurfaceView implements GLSurfaceView.Rende
 
     private FloatBuffer mQuadPos;
     private FloatBuffer mQuadUv;
+    private FloatBuffer mFboQuadUv;
     private FloatBuffer mTriPos;
     private FloatBuffer mTriCol;
     private ByteBuffer mPixelBuf;
@@ -146,6 +147,12 @@ public class Gles2BenchView extends GLSurfaceView implements GLSurfaceView.Rende
                 0f, 0f,
                 1f, 0f
         };
+        float[] fboUv = new float[] {
+                0f, 0f,
+                1f, 0f,
+                0f, 1f,
+                1f, 1f
+        };
         float[] tPos = new float[] {
                  0f,  0.7f, 0f,
                 -0.7f, -0.6f, 0f,
@@ -158,6 +165,7 @@ public class Gles2BenchView extends GLSurfaceView implements GLSurfaceView.Rende
         };
         mQuadPos = makeFloatBuffer(qPos);
         mQuadUv = makeFloatBuffer(qUv);
+        mFboQuadUv = makeFloatBuffer(fboUv);
         mTriPos = makeFloatBuffer(tPos);
         mTriCol = makeFloatBuffer(tCol);
         mPixelBuf = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder());
@@ -293,23 +301,36 @@ public class Gles2BenchView extends GLSurfaceView implements GLSurfaceView.Rende
             if (!mChecksDone) {
                 int[] stInside = readPixel(mWidth / 2, mHeight / 2);
                 int[] stOutside = readPixel(mWidth / 2, (int) (mHeight * 0.15f));
+                int[] scisIn = readPixel(20 + mWidth / 10, mHeight / 2);
+                int[] scisOut = readPixel(mWidth / 4 + 20, mHeight / 2);
                 mChecksDone = true;
                 boolean insideOk = stInside[1] > 100 && stInside[0] < 120;
                 boolean outsideOk = stOutside[0] < 100 && stOutside[1] < 100;
-                mCheckStatus = (insideOk && outsideOk) ? BenchResult.PASS : BenchResult.WARN;
-                mCheckDetails = String.format("stencil_in=(%d,%d,%d) out=(%d,%d,%d)",
+                boolean scisInOk = scisIn[0] > 120;
+                boolean scisOutOk = scisOut[0] < 40;
+                boolean ok = insideOk && outsideOk && scisInOk && scisOutOk;
+                mCheckStatus = ok ? BenchResult.PASS : BenchResult.FAIL;
+                mCheckDetails = String.format(
+                        "stencil_in=(%d,%d,%d) out=(%d,%d,%d) scis_in=(%d,%d,%d) scis_out=(%d,%d,%d)",
                         stInside[0], stInside[1], stInside[2],
-                        stOutside[0], stOutside[1], stOutside[2]);
+                        stOutside[0], stOutside[1], stOutside[2],
+                        scisIn[0], scisIn[1], scisIn[2],
+                        scisOut[0], scisOut[1], scisOut[2]);
             }
             maybeFinishStatic(test, pauseMs, listener, false);
         } else if (TEST_FBO_RTT.equals(test)) {
             drawFboRtt();
             if (!mChecksDone) {
-                int[] rgb = readPixel(mWidth / 2, mHeight / 2);
+                int[] top = readPixel(mWidth / 2, (mHeight * 3) / 4);
+                int[] bot = readPixel(mWidth / 2, mHeight / 4);
+                int[] mid = readPixel(mWidth / 2, mHeight / 2);
                 mChecksDone = true;
-                boolean ok = rgb[0] > 100 && rgb[2] > 100;
-                mCheckStatus = ok ? BenchResult.PASS : BenchResult.FAIL;
-                mCheckDetails = String.format("fbo_center=(%d,%d,%d)", rgb[0], rgb[1], rgb[2]);
+                boolean topOk = top[0] > 180 && top[2] < 80;
+                boolean botOk = bot[2] > 180 && bot[0] < 80;
+                boolean midOk = mid[0] > 150 && mid[2] > 150;
+                mCheckStatus = (topOk && botOk && midOk) ? BenchResult.PASS : BenchResult.FAIL;
+                mCheckDetails = String.format("top=(%d,%d,%d) bot=(%d,%d,%d) mid=(%d,%d,%d)",
+                        top[0], top[1], top[2], bot[0], bot[1], bot[2], mid[0], mid[1], mid[2]);
             }
             maybeFinishStatic(test, pauseMs, listener, false);
         } else if (TEST_MULTITHREAD_EGL.equals(test)) {
@@ -499,21 +520,24 @@ public class Gles2BenchView extends GLSurfaceView implements GLSurfaceView.Rende
     }
 
     private void drawFboRtt() {
-        // Render magenta pattern into 256x256 FBO
+        // Render asymmetric orientation pattern into 256x256 FBO:
+        // top half RED, bottom half BLUE, center MAGENTA.
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, mFbo);
         GLES20.glViewport(0, 0, 256, 256);
         GLES20.glDisable(GLES20.GL_DEPTH_TEST);
         GLES20.glDisable(GLES20.GL_BLEND);
-        GLES20.glClearColor(0.9f, 0.1f, 0.9f, 1f);
+        GLES20.glClearColor(0.05f, 0.05f, 0.05f, 1f);
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
-        drawSolidQuad(-0.5f, -0.5f, 0.5f, 0.5f, 1.0f, 0.0f, 1.0f, 1.0f);
+        drawSolidQuad(-1.0f, 0.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f);
+        drawSolidQuad(-1.0f, -1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f);
+        drawSolidQuad(-0.35f, -0.35f, 0.35f, 0.35f, 1.0f, 0.0f, 1.0f, 1.0f);
 
-        // Present FBO texture fullscreen
+        // Present FBO texture fullscreen using OpenGL ES 2.0 FBO UV convention
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
         GLES20.glViewport(0, 0, mWidth, mHeight);
         GLES20.glClearColor(0f, 0f, 0f, 1f);
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
-        drawTexturedQuad(mProgTex, mFboTex, 1f, 1f, 1f, 1f);
+        drawTexturedQuad(mProgTex, mFboTex, 1f, 1f, 1f, 1f, mFboQuadUv);
     }
 
     private void drawFillrateStress() {
@@ -534,6 +558,11 @@ public class Gles2BenchView extends GLSurfaceView implements GLSurfaceView.Rende
     }
 
     private void drawTexturedQuad(int prog, int texId, float r, float g, float b, float a) {
+        drawTexturedQuad(prog, texId, r, g, b, a, mQuadUv);
+    }
+
+    private void drawTexturedQuad(int prog, int texId, float r, float g, float b, float a,
+                                  FloatBuffer uvBuf) {
         Matrix.setIdentityM(mProj, 0);
         Matrix.setIdentityM(mMv, 0);
         GLES20.glUseProgram(prog);
@@ -552,7 +581,7 @@ public class Gles2BenchView extends GLSurfaceView implements GLSurfaceView.Rende
         GLES20.glEnableVertexAttribArray(aPos);
         GLES20.glEnableVertexAttribArray(aUv);
         GLES20.glVertexAttribPointer(aPos, 3, GLES20.GL_FLOAT, false, 0, mQuadPos);
-        GLES20.glVertexAttribPointer(aUv, 2, GLES20.GL_FLOAT, false, 0, mQuadUv);
+        GLES20.glVertexAttribPointer(aUv, 2, GLES20.GL_FLOAT, false, 0, uvBuf);
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
         GLES20.glDisableVertexAttribArray(aPos);
         GLES20.glDisableVertexAttribArray(aUv);

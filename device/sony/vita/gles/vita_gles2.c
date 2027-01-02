@@ -552,7 +552,8 @@ static void init_alpha_mask_shader(void) {
 static void init_solid_premult_shader(void) {
   static const char kSolidPremultFs[] =
       "uniform vec4 c;\n"
-      "void main() { gl_FragColor = c; }\n";
+      "varying vec4 v_col;\n"
+      "void main() { gl_FragColor = c * v_col; }\n";
   vita_glsl_compile_frag(kSolidPremultFs, NULL, NULL, 0,
                          &g_solid_premult_compiled);
 }
@@ -2108,9 +2109,9 @@ static int clip_poly_plane(const struct drm_vita_3d_vertex_mtex *in, int n,
     int in1 = (d1 >= 0.0f);
 
     if (in0) {
-      if (out_n < 10)
+      if (out_n < 16)
         out[out_n++] = in[i];
-      if (!in1 && out_n < 10) {
+      if (!in1 && out_n < 16) {
         float t = d0 / (d0 - d1);
         const float *a = (const float *)&in[i];
         const float *b = (const float *)&in[j];
@@ -2120,7 +2121,7 @@ static int clip_poly_plane(const struct drm_vita_3d_vertex_mtex *in, int n,
         for (k = 0; k < 11; k++)
           dst[k] = a[k] + t * (b[k] - a[k]);
       }
-    } else if (in1 && out_n < 10) {
+    } else if (in1 && out_n < 16) {
       float t = d0 / (d0 - d1);
       const float *a = (const float *)&in[i];
       const float *b = (const float *)&in[j];
@@ -2134,47 +2135,144 @@ static int clip_poly_plane(const struct drm_vita_3d_vertex_mtex *in, int n,
   return out_n;
 }
 
-static int clip_tri_near_plane(const float mvp[16],
-                               const struct drm_vita_3d_vertex_mtex in_tri[3],
-                               struct drm_vita_3d_vertex_mtex out_verts[10]) {
-  struct drm_vita_3d_vertex_mtex tmp0[10], tmp1[10];
-  float dist[10];
-  int i, n;
+static int clip_tri_frustum(const float mvp_z[16], const float mvp_xy[16],
+                            int clip_z, int clip_xy,
+                            const struct drm_vita_3d_vertex_mtex in_tri[3],
+                            struct drm_vita_3d_vertex_mtex out_verts[16]) {
+  struct drm_vita_3d_vertex_mtex buf_a[16], buf_b[16];
+  struct drm_vita_3d_vertex_mtex *src = buf_a;
+  struct drm_vita_3d_vertex_mtex *dst = buf_b;
+  float dist[16];
+  int i, n = 3;
 
-  /* 1. Homogeneous w >= 1e-4f */
-  for (i = 0; i < 3; i++) {
-    float wc = mvp[12] * in_tri[i].x + mvp[13] * in_tri[i].y +
-               mvp[14] * in_tri[i].z + mvp[15];
+  buf_a[0] = in_tri[0];
+  buf_a[1] = in_tri[1];
+  buf_a[2] = in_tri[2];
 
-    dist[i] = wc - 1e-4f;
+  if (clip_z) {
+    /* 1. Homogeneous w >= 1e-4f */
+    for (i = 0; i < n; i++) {
+      float wc = mvp_z[12] * src[i].x + mvp_z[13] * src[i].y +
+                 mvp_z[14] * src[i].z + mvp_z[15];
+      dist[i] = wc - 1e-4f;
+    }
+    n = clip_poly_plane(src, n, dist, dst);
+    if (n < 3)
+      return 0;
+    {
+      struct drm_vita_3d_vertex_mtex *tmp = src;
+      src = dst;
+      dst = tmp;
+    }
+
+    /* 2. Near plane: z + w >= 0 */
+    for (i = 0; i < n; i++) {
+      float zc = mvp_z[8] * src[i].x + mvp_z[9] * src[i].y +
+                 mvp_z[10] * src[i].z + mvp_z[11];
+      float wc = mvp_z[12] * src[i].x + mvp_z[13] * src[i].y +
+                 mvp_z[14] * src[i].z + mvp_z[15];
+      dist[i] = zc + wc;
+    }
+    n = clip_poly_plane(src, n, dist, dst);
+    if (n < 3)
+      return 0;
+    {
+      struct drm_vita_3d_vertex_mtex *tmp = src;
+      src = dst;
+      dst = tmp;
+    }
+
+    /* 3. Far plane: w - z >= 0 */
+    for (i = 0; i < n; i++) {
+      float zc = mvp_z[8] * src[i].x + mvp_z[9] * src[i].y +
+                 mvp_z[10] * src[i].z + mvp_z[11];
+      float wc = mvp_z[12] * src[i].x + mvp_z[13] * src[i].y +
+                 mvp_z[14] * src[i].z + mvp_z[15];
+      dist[i] = wc - zc;
+    }
+    n = clip_poly_plane(src, n, dist, dst);
+    if (n < 3)
+      return 0;
+    {
+      struct drm_vita_3d_vertex_mtex *tmp = src;
+      src = dst;
+      dst = tmp;
+    }
   }
-  n = clip_poly_plane(in_tri, 3, dist, tmp0);
-  if (n < 3)
-    return 0;
 
-  /* 2. Near plane: z + w >= 0 */
-  for (i = 0; i < n; i++) {
-    float zc =
-        mvp[8] * tmp0[i].x + mvp[9] * tmp0[i].y + mvp[10] * tmp0[i].z + mvp[11];
-    float wc = mvp[12] * tmp0[i].x + mvp[13] * tmp0[i].y + mvp[14] * tmp0[i].z +
-               mvp[15];
+  if (clip_xy) {
+    /* 4. Left plane: x + w >= 0 */
+    for (i = 0; i < n; i++) {
+      float xc = mvp_xy[0] * src[i].x + mvp_xy[1] * src[i].y +
+                 mvp_xy[2] * src[i].z + mvp_xy[3];
+      float wc = mvp_xy[12] * src[i].x + mvp_xy[13] * src[i].y +
+                 mvp_xy[14] * src[i].z + mvp_xy[15];
+      dist[i] = xc + wc;
+    }
+    n = clip_poly_plane(src, n, dist, dst);
+    if (n < 3)
+      return 0;
+    {
+      struct drm_vita_3d_vertex_mtex *tmp = src;
+      src = dst;
+      dst = tmp;
+    }
 
-    dist[i] = zc + wc;
+    /* 5. Right plane: w - x >= 0 */
+    for (i = 0; i < n; i++) {
+      float xc = mvp_xy[0] * src[i].x + mvp_xy[1] * src[i].y +
+                 mvp_xy[2] * src[i].z + mvp_xy[3];
+      float wc = mvp_xy[12] * src[i].x + mvp_xy[13] * src[i].y +
+                 mvp_xy[14] * src[i].z + mvp_xy[15];
+      dist[i] = wc - xc;
+    }
+    n = clip_poly_plane(src, n, dist, dst);
+    if (n < 3)
+      return 0;
+    {
+      struct drm_vita_3d_vertex_mtex *tmp = src;
+      src = dst;
+      dst = tmp;
+    }
+
+    /* 6. Bottom/top plane: y + w >= 0 */
+    for (i = 0; i < n; i++) {
+      float yc = mvp_xy[4] * src[i].x + mvp_xy[5] * src[i].y +
+                 mvp_xy[6] * src[i].z + mvp_xy[7];
+      float wc = mvp_xy[12] * src[i].x + mvp_xy[13] * src[i].y +
+                 mvp_xy[14] * src[i].z + mvp_xy[15];
+      dist[i] = yc + wc;
+    }
+    n = clip_poly_plane(src, n, dist, dst);
+    if (n < 3)
+      return 0;
+    {
+      struct drm_vita_3d_vertex_mtex *tmp = src;
+      src = dst;
+      dst = tmp;
+    }
+
+    /* 7. Top/bottom plane: w - y >= 0 */
+    for (i = 0; i < n; i++) {
+      float yc = mvp_xy[4] * src[i].x + mvp_xy[5] * src[i].y +
+                 mvp_xy[6] * src[i].z + mvp_xy[7];
+      float wc = mvp_xy[12] * src[i].x + mvp_xy[13] * src[i].y +
+                 mvp_xy[14] * src[i].z + mvp_xy[15];
+      dist[i] = wc - yc;
+    }
+    n = clip_poly_plane(src, n, dist, dst);
+    if (n < 3)
+      return 0;
+    {
+      struct drm_vita_3d_vertex_mtex *tmp = src;
+      src = dst;
+      dst = tmp;
+    }
   }
-  n = clip_poly_plane(tmp0, n, dist, tmp1);
-  if (n < 3)
-    return 0;
 
-  /* 3. Far plane: w - z >= 0 */
-  for (i = 0; i < n; i++) {
-    float zc =
-        mvp[8] * tmp1[i].x + mvp[9] * tmp1[i].y + mvp[10] * tmp1[i].z + mvp[11];
-    float wc = mvp[12] * tmp1[i].x + mvp[13] * tmp1[i].y + mvp[14] * tmp1[i].z +
-               mvp[15];
-
-    dist[i] = wc - zc;
-  }
-  return clip_poly_plane(tmp1, n, dist, out_verts);
+  for (i = 0; i < n; i++)
+    out_verts[i] = src[i];
+  return n;
 }
 
 static int is_pot_u32(uint32_t v) { return v != 0U && (v & (v - 1U)) == 0U; }
@@ -2362,8 +2460,69 @@ static void emit_draw_internal(GLenum mode, GLint first, GLsizei count,
     for (i = 0; i < 4; i++)
       mvp_rm[8 + i] = zs * mvp_rm[8 + i] + zb * mvp_rm[12 + i];
   }
+  /* Viewport mapping (OpenGL bottom-left origin -> SGX top-left origin for
+   * window; bottom-up memory orientation for FBOs per GLES 2.0 spec) */
+  int orig_vx = ctx->vp_x;
+  int orig_vw = (ctx->vp_w > 0) ? ctx->vp_w : (int)rt_w;
+  int orig_vh = (ctx->vp_h > 0) ? ctx->vp_h : (int)rt_h;
+  int orig_vy = is_fbo ? ctx->vp_y : ((int)rt_h - (ctx->vp_y + orig_vh));
+  int vx = orig_vx;
+  int vy = orig_vy;
+  int vx1 = orig_vx + orig_vw;
+  int vy1 = orig_vy + orig_vh;
+
+  if (vx < 0)
+    vx = 0;
+  if (vy < 0)
+    vy = 0;
+  if (vx1 > (int)rt_w)
+    vx1 = (int)rt_w;
+  if (vy1 > (int)rt_h)
+    vy1 = (int)rt_h;
+
+  if (ctx->scissor_en) {
+    int sx0 = ctx->sc_x;
+    int sw = ctx->sc_w;
+    int sh = ctx->sc_h;
+    int sy0 = is_fbo ? ctx->sc_y : ((int)rt_h - (ctx->sc_y + sh));
+
+    if (sw <= 0 || sh <= 0)
+      return;
+    if (sx0 > vx)
+      vx = sx0;
+    if (sy0 > vy)
+      vy = sy0;
+    if (sx0 + sw < vx1)
+      vx1 = sx0 + sw;
+    if (sy0 + sh < vy1)
+      vy1 = sy0 + sh;
+  }
+
+  int vw = vx1 - vx;
+  int vh = vy1 - vy;
+
+  if (vw < 1 || vh < 1)
+    return;
+  if (orig_vw > 0 && orig_vh > 0 &&
+      (is_fbo || vx != orig_vx || vy != orig_vy || vw != orig_vw ||
+       vh != orig_vh)) {
+    float sx_scale = (float)orig_vw / (float)vw;
+    float tx_shift = (float)(2 * orig_vx + orig_vw - 2 * vx - vw) / (float)vw;
+    float sy_scale = (float)orig_vh / (float)vh;
+    float ty_shift = (float)(2 * vy + vh - 2 * orig_vy - orig_vh) / (float)vh;
+
+    if (is_fbo)
+      sy_scale = -sy_scale;
+    for (i = 0; i < 4; i++) {
+      mvp_rm[0 + i] = sx_scale * mvp_rm[0 + i] + tx_shift * mvp_rm[12 + i];
+      mvp_rm[4 + i] = sy_scale * mvp_rm[4 + i] + ty_shift * mvp_rm[12 + i];
+    }
+  }
+
   is_persp = (mvp_clip_rm[12] != 0.0f || mvp_clip_rm[13] != 0.0f ||
               mvp_clip_rm[14] != 0.0f || mvp_clip_rm[15] != 1.0f);
+  int need_xy_clip = (vx > 0 || vy > 0 || vx1 < (int)rt_w || vy1 < (int)rt_h);
+  int use_cpu_clip = (is_persp || need_xy_clip);
   is_line_mode =
       (mode == GL_LINES || mode == GL_LINE_STRIP || mode == GL_LINE_LOOP);
   int do_bitmap_uv = (prog->uni_tex_transform >= 0 &&
@@ -2383,7 +2542,7 @@ static void emit_draw_internal(GLenum mode, GLint first, GLsizei count,
                          : (uint32_t)sizeof(struct drm_vita_3d_vertex);
 
   uint32_t raw_idx_stack[256];
-  int direct_arrays = (!indexed && !is_line_mode && !is_persp);
+  int direct_arrays = (!indexed && !is_line_mode && !use_cpu_clip);
 
   if (!direct_arrays) {
     raw_idx = (count <= 256) ? raw_idx_stack
@@ -2577,7 +2736,7 @@ static void emit_draw_internal(GLenum mode, GLint first, GLsizei count,
     int need_clip = 0;
     uint32_t v;
 
-    if (is_persp) {
+    if (use_cpu_clip) {
       src_vtx = malloc((size_t)num_vtx * sizeof(*src_vtx));
       vtx_out_flags = malloc((size_t)num_vtx);
       if (!src_vtx || !vtx_out_flags) {
@@ -2615,7 +2774,7 @@ static void emit_draw_internal(GLenum mode, GLint first, GLsizei count,
     const uint8_t *uv_base = NULL;
     size_t uv_stride = 0U;
 
-    if (!is_persp && !use_mtex_uv1 && !do_bitmap_uv && !do_main_tex_xform &&
+    if (!use_cpu_clip && !use_mtex_uv1 && !do_bitmap_uv && !do_main_tex_xform &&
         !do_vtx_alpha && !do_simple_grad && !do_tex_grad && !do_lighting &&
         !(prog->uni_screen_size >= 0 && prog->uni_mvp < 0 &&
           prog->uni_proj < 0 && prog->uni_mv < 0) &&
@@ -2788,7 +2947,7 @@ static void emit_draw_internal(GLenum mode, GLint first, GLsizei count,
         }
       }
 
-      if (is_persp) {
+      if (use_cpu_clip) {
         src_vtx[v].x = pos[0];
         src_vtx[v].y = pos[1];
         src_vtx[v].z = pos[2];
@@ -2801,18 +2960,37 @@ static void emit_draw_internal(GLenum mode, GLint first, GLsizei count,
         src_vtx[v].u1 = uv1[0];
         src_vtx[v].v1 = uv1[1];
 
-        float wc = mvp_clip_rm[12] * pos[0] + mvp_clip_rm[13] * pos[1] +
-                   mvp_clip_rm[14] * pos[2] + mvp_clip_rm[15];
-        float zc = mvp_clip_rm[8] * pos[0] + mvp_clip_rm[9] * pos[1] +
-                   mvp_clip_rm[10] * pos[2] + mvp_clip_rm[11];
         uint8_t fl = 0U;
+        if (is_persp) {
+          float wc_z = mvp_clip_rm[12] * pos[0] + mvp_clip_rm[13] * pos[1] +
+                       mvp_clip_rm[14] * pos[2] + mvp_clip_rm[15];
+          float zc = mvp_clip_rm[8] * pos[0] + mvp_clip_rm[9] * pos[1] +
+                     mvp_clip_rm[10] * pos[2] + mvp_clip_rm[11];
 
-        if (wc <= 1e-4f)
-          fl |= 1U;
-        if ((zc + wc) < 0.0f)
-          fl |= 2U;
-        if ((wc - zc) < 0.0f)
-          fl |= 4U;
+          if (wc_z <= 1e-4f)
+            fl |= 1U;
+          if ((zc + wc_z) < 0.0f)
+            fl |= 2U;
+          if ((wc_z - zc) < 0.0f)
+            fl |= 4U;
+        }
+        if (need_xy_clip) {
+          float wc_xy = mvp_rm[12] * pos[0] + mvp_rm[13] * pos[1] +
+                        mvp_rm[14] * pos[2] + mvp_rm[15];
+          float xc = mvp_rm[0] * pos[0] + mvp_rm[1] * pos[1] +
+                     mvp_rm[2] * pos[2] + mvp_rm[3];
+          float yc = mvp_rm[4] * pos[0] + mvp_rm[5] * pos[1] +
+                     mvp_rm[6] * pos[2] + mvp_rm[7];
+
+          if ((xc + wc_xy) < -1e-4f)
+            fl |= 8U;
+          if ((wc_xy - xc) < -1e-4f)
+            fl |= 16U;
+          if ((yc + wc_xy) < -1e-4f)
+            fl |= 32U;
+          if ((wc_xy - yc) < -1e-4f)
+            fl |= 64U;
+        }
         vtx_out_flags[v] = fl;
         if (fl)
           need_clip = 1;
@@ -2847,10 +3025,10 @@ static void emit_draw_internal(GLenum mode, GLint first, GLsizei count,
       }
     }
 
-    if (is_persp && need_clip) {
+    if (use_cpu_clip && need_clip) {
       uint16_t *tri_idx = malloc((size_t)num_tri_idx * sizeof(uint16_t));
-      uint32_t max_clip_vtx = num_vtx + num_tri_idx;
-      uint32_t max_clip_idx = num_tri_idx * 3U;
+      uint32_t max_clip_vtx = num_vtx + num_tri_idx * 3U;
+      uint32_t max_clip_idx = num_tri_idx * 7U;
       struct drm_vita_3d_vertex_mtex *clip_vtx;
       uint16_t *clip_idx;
       int32_t *remap;
@@ -2880,32 +3058,32 @@ static void emit_draw_internal(GLenum mode, GLint first, GLsizei count,
       if (direct_arrays) {
         if (mode == GL_TRIANGLES) {
           for (i = 0; (uint32_t)i < num_tri_idx; i++)
-            idst[i] = (uint16_t)i;
+            tri_idx[i] = (uint16_t)i;
         } else if (mode == GL_TRIANGLE_STRIP) {
-          int t, tris = count - 2;
+          int ts, tris = count - 2;
 
-          for (t = 0; t < tris; t++) {
-            uint16_t a = (uint16_t)t;
-            uint16_t b = (uint16_t)(t + 1);
-            uint16_t c = (uint16_t)(t + 2);
+          for (ts = 0; ts < tris; ts++) {
+            uint16_t a = (uint16_t)ts;
+            uint16_t b = (uint16_t)(ts + 1);
+            uint16_t c = (uint16_t)(ts + 2);
 
-            if ((t & 1) == 0) {
-              idst[t * 3 + 0] = a;
-              idst[t * 3 + 1] = b;
-              idst[t * 3 + 2] = c;
+            if ((ts & 1) == 0) {
+              tri_idx[ts * 3 + 0] = a;
+              tri_idx[ts * 3 + 1] = b;
+              tri_idx[ts * 3 + 2] = c;
             } else {
-              idst[t * 3 + 0] = b;
-              idst[t * 3 + 1] = a;
-              idst[t * 3 + 2] = c;
+              tri_idx[ts * 3 + 0] = b;
+              tri_idx[ts * 3 + 1] = a;
+              tri_idx[ts * 3 + 2] = c;
             }
           }
         } else if (mode == GL_TRIANGLE_FAN) {
-          int t, tris = count - 2;
+          int ts, tris = count - 2;
 
-          for (t = 0; t < tris; t++) {
-            idst[t * 3 + 0] = 0U;
-            idst[t * 3 + 1] = (uint16_t)(t + 1);
-            idst[t * 3 + 2] = (uint16_t)(t + 2);
+          for (ts = 0; ts < tris; ts++) {
+            tri_idx[ts * 3 + 0] = 0U;
+            tri_idx[ts * 3 + 1] = (uint16_t)(ts + 1);
+            tri_idx[ts * 3 + 2] = (uint16_t)(ts + 2);
           }
         } else if (mode == GL_QUADS) {
           int q, quads = count / 4;
@@ -2916,12 +3094,12 @@ static void emit_draw_internal(GLenum mode, GLint first, GLsizei count,
             uint16_t c = (uint16_t)(q * 4 + 2);
             uint16_t d = (uint16_t)(q * 4 + 3);
 
-            idst[q * 6 + 0] = a;
-            idst[q * 6 + 1] = b;
-            idst[q * 6 + 2] = c;
-            idst[q * 6 + 3] = a;
-            idst[q * 6 + 4] = c;
-            idst[q * 6 + 5] = d;
+            tri_idx[q * 6 + 0] = a;
+            tri_idx[q * 6 + 1] = b;
+            tri_idx[q * 6 + 2] = c;
+            tri_idx[q * 6 + 3] = a;
+            tri_idx[q * 6 + 4] = c;
+            tri_idx[q * 6 + 5] = d;
           }
         }
       } else if (mode == GL_TRIANGLES) {
@@ -3004,13 +3182,14 @@ static void emit_draw_internal(GLenum mode, GLint first, GLsizei count,
           clip_idx[out_ni++] = (uint16_t)remap[i1];
           clip_idx[out_ni++] = (uint16_t)remap[i2];
         } else {
-          struct drm_vita_3d_vertex_mtex in_tri[3], clipped[10];
+          struct drm_vita_3d_vertex_mtex in_tri[3], clipped[16];
           int n_out, k;
 
           in_tri[0] = src_vtx[i0];
           in_tri[1] = src_vtx[i1];
           in_tri[2] = src_vtx[i2];
-          n_out = clip_tri_near_plane(mvp_clip_rm, in_tri, clipped);
+          n_out = clip_tri_frustum(mvp_clip_rm, mvp_rm, is_persp, need_xy_clip,
+                                   in_tri, clipped);
           if (n_out < 3)
             continue;
           if (out_nv + (uint32_t)n_out > max_clip_vtx ||
@@ -3074,7 +3253,7 @@ static void emit_draw_internal(GLenum mode, GLint first, GLsizei count,
       free(clip_vtx);
       free(clip_idx);
     } else {
-      if (is_persp) {
+      if (use_cpu_clip) {
         vtx_bytes = (num_vtx * vtx_stride_bytes + 15U) & ~15U;
         idx_bytes = (num_tri_idx * sizeof(uint16_t) + 15U) & ~15U;
         if (ctx->num_cmds >= VITA_GL_MAX_SCENE_CMDS / 2U ||
@@ -3258,7 +3437,10 @@ static void emit_draw_internal(GLenum mode, GLint first, GLsizei count,
   if (ctx->cull_en && ctx->cull_mode != GL_FRONT_AND_BACK) {
     int cull_ccw = ((ctx->cull_mode == GL_BACK && ctx->front_face == GL_CW) ||
                     (ctx->cull_mode == GL_FRONT && ctx->front_face == GL_CCW));
-    /* OpenGL CCW (+Y up) maps to CCW on screen (+Y down) via negative vp_ys */
+    /* OpenGL CCW (+Y up) maps to CCW on screen (+Y down) via negative vp_ys.
+     * FBO draws flip Y so memory stays bottom-up, reversing winding. */
+    if (is_fbo)
+      cull_ccw = !cull_ccw;
     cmd->flags |= cull_ccw ? VITA_3D_CMD_CULL_CCW : VITA_3D_CMD_CULL_CW;
   }
 
@@ -3527,6 +3709,21 @@ static void emit_draw_internal(GLenum mode, GLint first, GLsizei count,
         mat_col[1] *= cb[3];
         mat_col[2] *= cb[3];
         mat_col[3] *= cb[3];
+      } else if (prog->color_blend_mode == 1 &&
+                 !(cmd->flags & VITA_3D_CMD_TEXTURE_EN)) {
+        float da = mat_col[3];
+        mat_col[0] = cb[0] * da;
+        mat_col[1] = cb[1] * da;
+        mat_col[2] = cb[2] * da;
+        mat_col[3] = cb[3] * da;
+      } else if (prog->color_blend_mode == 2 &&
+                 !(cmd->flags & VITA_3D_CMD_TEXTURE_EN)) {
+        float da = mat_col[3];
+        float inv_sa = 1.0f - cb[3];
+        mat_col[0] = cb[0] * da + mat_col[0] * inv_sa;
+        mat_col[1] = cb[1] * da + mat_col[1] * inv_sa;
+        mat_col[2] = cb[2] * da + mat_col[2] * inv_sa;
+        mat_col[3] = da;
       }
     }
     cmd->frag_rgba[0] = zero_src_rgb ? f2u32(0.0f) : f2u32(mat_col[0]);
@@ -3773,66 +3970,12 @@ static void emit_draw_internal(GLenum mode, GLint first, GLsizei count,
     }
   }
 
-  /* Viewport mapping (OpenGL bottom-left origin -> SGX top-left origin) */
-  int orig_vx = ctx->vp_x;
-  int orig_vw = (ctx->vp_w > 0) ? ctx->vp_w : (int)rt_w;
-  int orig_vh = (ctx->vp_h > 0) ? ctx->vp_h : (int)rt_h;
-  int orig_vy = (int)rt_h - (ctx->vp_y + orig_vh);
-  int vx = orig_vx;
-  int vy = orig_vy;
-  int vx1 = orig_vx + orig_vw;
-  int vy1 = orig_vy + orig_vh;
-
-  if (vx < 0)
-    vx = 0;
-  if (vy < 0)
-    vy = 0;
-  if (vx1 > (int)rt_w)
-    vx1 = (int)rt_w;
-  if (vy1 > (int)rt_h)
-    vy1 = (int)rt_h;
-
-  if (ctx->scissor_en) {
-    int sx0 = ctx->sc_x;
-    int sw = ctx->sc_w;
-    int sh = ctx->sc_h;
-    int sy0 = (int)rt_h - (ctx->sc_y + sh);
-
-    if (sw <= 0 || sh <= 0)
-      return;
-    if (sx0 > vx)
-      vx = sx0;
-    if (sy0 > vy)
-      vy = sy0;
-    if (sx0 + sw < vx1)
-      vx1 = sx0 + sw;
-    if (sy0 + sh < vy1)
-      vy1 = sy0 + sh;
-  }
-
-  int vw = vx1 - vx;
-  int vh = vy1 - vy;
-
-  if (vw < 1 || vh < 1)
-    return;
-  if (orig_vw > 0 && orig_vh > 0 &&
-      (vx != orig_vx || vy != orig_vy || vw != orig_vw || vh != orig_vh)) {
-    float sx_scale = (float)orig_vw / (float)vw;
-    float tx_shift = (float)(2 * orig_vx + orig_vw - 2 * vx - vw) / (float)vw;
-    float sy_scale = (float)orig_vh / (float)vh;
-    float ty_shift = (float)(2 * vy + vh - 2 * orig_vy - orig_vh) / (float)vh;
-
-    for (i = 0; i < 4; i++) {
-      mvp_rm[0 + i] = sx_scale * mvp_rm[0 + i] + tx_shift * mvp_rm[12 + i];
-      mvp_rm[4 + i] = sy_scale * mvp_rm[4 + i] + ty_shift * mvp_rm[12 + i];
-    }
-  }
   cmd->vp_x = (uint16_t)vx;
   cmd->vp_y = (uint16_t)vy;
   cmd->vp_w = (uint16_t)vw;
   cmd->vp_h = (uint16_t)vh;
 
-  /* MVP matrix (computed earlier for near-plane clipping) */
+  /* MVP matrix (computed earlier for near-plane and X/Y scissor clipping) */
   for (i = 0; i < 16; i++)
     cmd->mvp[i] = f2u32(mvp_rm[i]);
 
@@ -4275,8 +4418,14 @@ VITA_GL_EXPORT void glClear(GLbitfield mask) {
           struct drm_vita_3d_cmd *cmd;
           float nx0 = (2.0f * (float)x0 / (float)rt_w) - 1.0f;
           float nx1 = (2.0f * (float)x1 / (float)rt_w) - 1.0f;
-          float ny0 = (2.0f * (float)y0 / (float)rt_h) - 1.0f;
-          float ny1 = (2.0f * (float)y1 / (float)rt_h) - 1.0f;
+          float ny0, ny1;
+          if (is_fbo) {
+            ny0 = 1.0f - (2.0f * (float)y1 / (float)rt_h);
+            ny1 = 1.0f - (2.0f * (float)y0 / (float)rt_h);
+          } else {
+            ny0 = (2.0f * (float)y0 / (float)rt_h) - 1.0f;
+            ny1 = (2.0f * (float)y1 / (float)rt_h) - 1.0f;
+          }
           float ident[16];
           int i;
 
@@ -6539,7 +6688,7 @@ VITA_GL_EXPORT void glReadPixels(GLint x, GLint y, GLsizei width,
     return;
 
   for (row = 0; row < height; row++) {
-    int sy = (int)rt_h - 1 - (y + row);
+    int sy = is_fbo ? (y + row) : ((int)rt_h - 1 - (y + row));
     uint8_t *drow = dst + (size_t)row * (size_t)width * 4U;
 
     if (sy < 0 || sy >= (int)rt_h) {
