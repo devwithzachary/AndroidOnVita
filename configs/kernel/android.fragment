@@ -56,6 +56,7 @@ CONFIG_NETFILTER_XT_MATCH_COMMENT=y
 CONFIG_NETFILTER_XT_MATCH_STRING=y
 CONFIG_NETFILTER_XT_MATCH_U32=y
 CONFIG_NETFILTER_XT_TARGET_IDLETIMER=y
+CONFIG_NETFILTER_XT_TARGET_TCPMSS=y
 CONFIG_IPV6_MULTIPLE_TABLES=y
 CONFIG_IPV6_ROUTER_PREF=y
 CONFIG_IPV6_ROUTE_INFO=y
@@ -105,8 +106,5 @@ CONFIG_BLK_DEV_LOOP_MIN_COUNT=16
 CONFIG_PM_WAKELOCKS=y
 CONFIG_PM_AUTOSLEEP=y
 
-# Defer Marvell SD8787 Bluetooth SDIO driver until Bluetooth HCI HAL bring-up (v0.3.0).
-# Probing btmrvl_sdio without BT firmware init causes 110s timeouts that wedge
-# mwifiex_sdio on the shared Marvell 88W8787 combo chip.
-# CONFIG_BT_MRVL is not set
-# CONFIG_BT_MRVL_SDIO is not set
+# Marvell SD8787 Bluetooth is now controlled by LinuxOnVita 2.2.0+ vita_defconfig
+# for the v0.3.0 Bluetooth HCI HAL.

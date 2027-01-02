@@ -171,7 +171,9 @@ static int open_lights(const struct hw_module_t *module, const char *name,
                strcmp(name, LIGHT_ID_BATTERY) == 0) {
         set_fn = set_light_ps_led;
     } else if (strcmp(name, LIGHT_ID_BUTTONS) == 0 ||
-               strcmp(name, LIGHT_ID_KEYBOARD) == 0) {
+               strcmp(name, LIGHT_ID_KEYBOARD) == 0 ||
+               strcmp(name, LIGHT_ID_BLUETOOTH) == 0 ||
+               strcmp(name, LIGHT_ID_WIFI) == 0) {
         set_fn = set_light_noop;
     } else {
         return -EINVAL;

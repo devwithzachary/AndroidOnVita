@@ -25,5 +25,8 @@ setprop sys.usb.configfs 1
 
 CFG="$(getprop persist.sys.usb.config)"
 [ -n "${CFG}" ] || CFG="adb"
-setprop sys.usb.config "${CFG}"
+CUR_CFG="$(getprop sys.usb.config)"
+if [ "${CUR_CFG}" != "${CFG}" ]; then
+    setprop sys.usb.config "${CFG}"
+fi
 log -t vita_usb "Enabled USB ConfigFS gadget on controller ${UDC} (config=${CFG})"
