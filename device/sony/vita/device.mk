@@ -48,6 +48,7 @@ PRODUCT_PROPERTY_OVERRIDES += \
 # Pre-compile user-facing system apps to native ARMv7 AOT code (avoid JIT/quicken lag at 444 MHz)
 PRODUCT_DEXPREOPT_SPEED_APPS += \
     Settings \
+    VitaSettings \
     Trebuchet \
     SystemUI \
     LineageSetupWizard \
@@ -61,7 +62,6 @@ PRODUCT_DEXPREOPT_SPEED_APPS += \
     Jelly \
     Eleven \
     Terminal \
-    Contacts \
     LineageSettingsProvider \
     SettingsProvider
 
@@ -95,11 +95,21 @@ PRODUCT_PACKAGES += \
     android.hardware.light@2.0-impl \
     android.hardware.light@2.0-service \
     lights.vita \
+    android.hardware.memtrack@1.0-impl \
+    android.hardware.memtrack@1.0-service \
+    memtrack.vita \
+    android.hardware.sensors@1.0-impl \
+    android.hardware.sensors@1.0-service \
+    sensors.vita \
     android.hardware.drm@1.0-impl \
     android.hardware.drm@1.0-service \
     FDroid \
     AuroraStore \
+    NewPipe \
+    Moonlight \
+    VitaSettings \
     vndk_package \
+    libstagefrighthw \
     libstagefright_soft_aacdec.vendor \
     libstagefright_soft_aacenc.vendor \
     libstagefright_soft_amrdec.vendor \
@@ -121,11 +131,14 @@ PRODUCT_PACKAGES += \
     android.hardware.audio@2.0-service \
     android.hardware.audio.effect@2.0-impl \
     audio.primary.vita \
-    audio.r_submix.default
+    audio.a2dp.default \
+    audio.r_submix.default \
+    android.hardware.bluetooth@1.0-service.vita
 
 PRODUCT_COPY_FILES += \
-    frameworks/av/services/audiopolicy/config/audio_policy_configuration_generic.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_configuration.xml \
+    $(LOCAL_PATH)/audio/audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_configuration.xml \
     $(LOCAL_PATH)/audio/primary_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/primary_audio_policy_configuration.xml \
+    frameworks/av/services/audiopolicy/config/a2dp_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/a2dp_audio_policy_configuration.xml \
     frameworks/av/services/audiopolicy/config/r_submix_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/r_submix_audio_policy_configuration.xml \
     frameworks/av/services/audiopolicy/config/audio_policy_volumes.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_volumes.xml \
     frameworks/av/services/audiopolicy/config/default_volume_tables.xml:$(TARGET_COPY_OUT_VENDOR)/etc/default_volume_tables.xml \
@@ -148,17 +161,27 @@ PRODUCT_COPY_FILES += \
 # Init, fstab, ueventd, keylayout, and touchscreen IDC
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/init.vita.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.vita.rc \
+    $(LOCAL_PATH)/init.vita.usb.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.vita.usb.rc \
     $(LOCAL_PATH)/fstab.vita:$(TARGET_COPY_OUT_VENDOR)/etc/fstab.vita \
     $(LOCAL_PATH)/ueventd.vita.rc:$(TARGET_COPY_OUT_VENDOR)/ueventd.rc \
     $(LOCAL_PATH)/keylayout/PlayStation_Vita_Buttons__Syscon_.kl:$(TARGET_COPY_OUT_VENDOR)/usr/keylayout/PlayStation_Vita_Buttons__Syscon_.kl \
     $(LOCAL_PATH)/idc/PlayStation_Vita_Touchscreen__Syscon_.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/PlayStation_Vita_Touchscreen__Syscon_.idc \
     $(LOCAL_PATH)/bin/vita_tune_ui.sh:$(TARGET_COPY_OUT_VENDOR)/bin/vita_tune_ui.sh \
+    $(LOCAL_PATH)/bin/vita_mount_shared.sh:$(TARGET_COPY_OUT_VENDOR)/bin/vita_mount_shared.sh \
+    $(LOCAL_PATH)/bin/vita_reboot_vitaos.sh:$(TARGET_COPY_OUT_VENDOR)/bin/vita_reboot_vitaos.sh \
+    $(LOCAL_PATH)/bin/vita_export_diag.sh:$(TARGET_COPY_OUT_VENDOR)/bin/vita_export_diag.sh \
+    $(LOCAL_PATH)/bin/vita_init_usb.sh:$(TARGET_COPY_OUT_VENDOR)/bin/vita_init_usb.sh \
+    $(LOCAL_PATH)/bin/vita_safety_monitor.sh:$(TARGET_COPY_OUT_VENDOR)/bin/vita_safety_monitor.sh \
     $(LOCAL_PATH)/firmware/mrvl/sd8787_uapsta.bin:$(TARGET_COPY_OUT_VENDOR)/firmware/mrvl/sd8787_uapsta.bin
 
 # Handheld / Wi-Fi tablet hardware feature declarations (no telephony)
-# Bluetooth XMLs are deferred until Bluetooth HCI HAL bring-up.
+# Marvell SD8787 supports Classic Bluetooth 2.1 + EDR (no BLE feature XML).
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.touchscreen.multitouch.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.touchscreen.multitouch.xml \
     frameworks/native/data/etc/android.hardware.wifi.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.wifi.xml \
+    frameworks/native/data/etc/android.hardware.bluetooth.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.bluetooth.xml \
     frameworks/native/data/etc/android.hardware.gamepad.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.gamepad.xml \
-    frameworks/native/data/etc/android.hardware.audio.output.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.audio.output.xml
+    frameworks/native/data/etc/android.hardware.audio.output.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.audio.output.xml \
+    frameworks/native/data/etc/android.hardware.sensor.accelerometer.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.accelerometer.xml \
+    frameworks/native/data/etc/android.hardware.sensor.gyroscope.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.gyroscope.xml \
+    frameworks/native/data/etc/android.hardware.sensor.compass.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.compass.xml

@@ -61,6 +61,50 @@ if [ ! -f "${AURORA_APK}" ]; then
     fi
 fi
 
+# Ensure official signed NewPipe APK is staged for systemimage (gitignored *.apk)
+NEWPIPE_APK="${BUILD_DIR}/device/sony/vita/prebuilt/newpipe/NewPipe.apk"
+if [ ! -f "${NEWPIPE_APK}" ]; then
+    mkdir -p "$(dirname "${NEWPIPE_APK}")"
+    if [ -f "${BUILD_DIR}/output/test-apps/newpipe.apk" ]; then
+        cp "${BUILD_DIR}/output/test-apps/newpipe.apk" "${NEWPIPE_APK}"
+        chmod 0644 "${NEWPIPE_APK}"
+    else
+        NEWPIPE_URL="$(curl -fsSL https://api.github.com/repos/TeamNewPipe/NewPipe/releases/latest 2>/dev/null | grep -oE 'https://[^"]+NewPipe_v[0-9.]+\.apk' | head -n 1 || true)"
+        if [ -n "${NEWPIPE_URL}" ] && curl -fsSL -o "${NEWPIPE_APK}" "${NEWPIPE_URL}"; then
+            chmod 0644 "${NEWPIPE_APK}"
+        else
+            NEWPIPE_VC="$(curl -fsSL https://f-droid.org/api/v1/packages/org.schabi.newpipe 2>/dev/null | sed -n 's/.*"suggestedVersionCode":\([0-9]*\).*/\1/p' | head -n 1 || true)"
+            if [ -n "${NEWPIPE_VC}" ] && curl -fsSL -o "${NEWPIPE_APK}" "https://f-droid.org/repo/org.schabi.newpipe_${NEWPIPE_VC}.apk"; then
+                chmod 0644 "${NEWPIPE_APK}"
+            else
+                echo "ERROR: Failed to stage NewPipe.apk and no local copy exists at ${NEWPIPE_APK}"
+                exit 1
+            fi
+        fi
+    fi
+fi
+
+# Ensure official signed Moonlight APK is staged for systemimage (gitignored *.apk)
+MOONLIGHT_APK="${BUILD_DIR}/device/sony/vita/prebuilt/moonlight/Moonlight.apk"
+if [ ! -f "${MOONLIGHT_APK}" ]; then
+    mkdir -p "$(dirname "${MOONLIGHT_APK}")"
+    if [ -f "${BUILD_DIR}/output/test-apps/moonlight.apk" ]; then
+        cp "${BUILD_DIR}/output/test-apps/moonlight.apk" "${MOONLIGHT_APK}"
+        chmod 0644 "${MOONLIGHT_APK}"
+    else
+        MOONLIGHT_URL="$(curl -fsSL https://api.github.com/repos/moonlight-stream/moonlight-android/releases/latest 2>/dev/null | grep -oE 'https://[^"]+app-nonRoot-release\.apk' | head -n 1 || true)"
+        if [ -z "${MOONLIGHT_URL}" ]; then
+            MOONLIGHT_URL="$(curl -fsSL https://api.github.com/repos/moonlight-stream/moonlight-android/releases/latest 2>/dev/null | grep -oE 'https://[^"]+\.apk' | head -n 1 || true)"
+        fi
+        if [ -n "${MOONLIGHT_URL}" ] && curl -fsSL -o "${MOONLIGHT_APK}" "${MOONLIGHT_URL}"; then
+            chmod 0644 "${MOONLIGHT_APK}"
+        else
+            echo "ERROR: Failed to stage Moonlight.apk and no local copy exists at ${MOONLIGHT_APK}"
+            exit 1
+        fi
+    fi
+fi
+
 cd "${LINEAGE_DIR}"
 set +u
 source build/envsetup.sh

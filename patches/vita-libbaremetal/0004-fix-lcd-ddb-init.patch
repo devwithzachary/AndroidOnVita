@@ -1,0 +1,59 @@
+diff --git a/libbaremetal/src/lcd.c b/libbaremetal/src/lcd.c
+--- a/libbaremetal/src/lcd.c
++++ b/libbaremetal/src/lcd.c
+@@ -254,6 +254,9 @@
+ 			tmp_bits -= 8;
+ 		}
+ 	}
++
++	while (spi_regs[0xA])
++		spi_regs[0];
+ 
+ 	pervasive_clock_disable_spi(2);
+ }
+@@ -390,7 +393,7 @@
+ 		.data = {0, 0, 0, 0, 0, 0}
+ 	};
+ 
+-	uint8_t ddb[12];
++	uint8_t ddb[12] = {0};
+ 
+ 	lcd_spi_write_cmd(&read_ddb_cmd);
+ 	lcd_spi_read(ddb, 6, 9);
+@@ -403,7 +406,9 @@
+ 
+ int lcd_init(void)
+ {
+-	uint16_t supplier_elective_data;
++	uint16_t supplier_id = 0;
++	uint16_t supplier_elective_data = 0;
++	int attempt;
+ 
+ 	spi_init(2);
+ 	pervasive_clock_disable_spi(2);
+@@ -413,7 +418,24 @@
+ 	gpio_port_set(0, GPIO_PORT_OLED_LCD);
+ 	gpio_port_set(1, 7);
+ 
+-	lcd_read_ddb(NULL, &supplier_elective_data);
++	/* Allow panel controller to exit reset before reading DDB over SPI2 */
++	delay(200);
++
++	for (attempt = 0; attempt < 5; attempt++) {
++		supplier_id = 0;
++		supplier_elective_data = 0;
++		lcd_read_ddb(&supplier_id, &supplier_elective_data);
++		if (supplier_id != 0x0000 && supplier_id != 0xFFFF &&
++		    supplier_elective_data != 0x0000 &&
++		    supplier_elective_data != 0xFFFF)
++			break;
++		delay(100);
++	}
++
++	/* Fall back to modern Slim panel init if DDB read timed out or returned invalid data */
++	if (supplier_id == 0x0000 || supplier_id == 0xFFFF ||
++	    supplier_elective_data == 0x0000 || supplier_elective_data == 0xFFFF)
++		supplier_elective_data = 0x32;
+ 
+ 	lcd_display_on(supplier_elective_data);
+ 

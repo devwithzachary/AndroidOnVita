@@ -46,11 +46,12 @@ TRIES=0
 while [ "${TRIES}" -lt 30 ]; do
     for dev in /dev/mmcblk2p* /dev/mmcblk1p* /dev/mmcblk2 /dev/mmcblk1 /dev/mmcblk0p*; do
         [ -b "${dev}" ] || continue
-        if mount -o rw,noatime "${dev}" /mnt/vita 2>/dev/null || \
-           mount -t exfat -o rw,noatime "${dev}" /mnt/vita 2>/dev/null || \
-           mount -t vfat -o rw,noatime "${dev}" /mnt/vita 2>/dev/null; then
+        if mount -t exfat -o rw,noatime,uid=1023,gid=1023,umask=0000 "${dev}" /mnt/vita 2>/dev/null || \
+           mount -t vfat -o rw,noatime,uid=1023,gid=1023,umask=0000 "${dev}" /mnt/vita 2>/dev/null || \
+           mount -o rw,noatime "${dev}" /mnt/vita 2>/dev/null; then
             if [ -d /mnt/vita/android ]; then
                 VITA_MNT_DEV="${dev}"
+                mkdir -p /mnt/vita/android/shared 2>/dev/null || true
                 break 2
             fi
             umount /mnt/vita 2>/dev/null || true
@@ -64,11 +65,11 @@ done
 if [ -z "${VITA_MNT_DEV}" ]; then
     for dev in /dev/mmcblk2p1 /dev/mmcblk1p1 /dev/mmcblk2 /dev/mmcblk1; do
         [ -b "${dev}" ] || continue
-        if mount -o rw,noatime "${dev}" /mnt/vita 2>/dev/null || \
-           mount -t exfat -o rw,noatime "${dev}" /mnt/vita 2>/dev/null || \
-           mount -t vfat -o rw,noatime "${dev}" /mnt/vita 2>/dev/null; then
+        if mount -t exfat -o rw,noatime,uid=1023,gid=1023,umask=0000 "${dev}" /mnt/vita 2>/dev/null || \
+           mount -t vfat -o rw,noatime,uid=1023,gid=1023,umask=0000 "${dev}" /mnt/vita 2>/dev/null || \
+           mount -o rw,noatime "${dev}" /mnt/vita 2>/dev/null; then
             VITA_MNT_DEV="${dev}"
-            mkdir -p /mnt/vita/android 2>/dev/null || true
+            mkdir -p /mnt/vita/android/shared 2>/dev/null || true
             break
         fi
     done
@@ -224,6 +225,70 @@ if [ -f /mnt/vita/android/system.img ] && [ ! -f /mnt/vita/android/recovery.flag
             /sbin/e2fsck -p /mnt/vita/android/userdata.img >/dev/null 2>&1
             if [ "$?" -ge 4 ]; then
                 /sbin/e2fsck -y /mnt/vita/android/userdata.img >/dev/null 2>&1 || true
+            fi
+
+            if [ -f /mnt/vita/android/userdata_mb.cfg ] && [ -x /sbin/resize2fs ]; then
+                TARGET_MB=$(head -n 1 /mnt/vita/android/userdata_mb.cfg 2>/dev/null | tr -dc '0-9')
+                if [ -n "${TARGET_MB}" ] && [ "${TARGET_MB}" -ge 1024 ] && [ "${TARGET_MB}" -le 16384 ]; then
+                    FSTYPE=$(awk '$2=="/mnt/vita"{print $3; exit}' /proc/mounts 2>/dev/null)
+                    if [ "${TARGET_MB}" -ge 4096 ] && { [ "${FSTYPE}" = "vfat" ] || [ "${FSTYPE}" = "msdos" ]; }; then
+                        echo "WARN: FAT32 detected on /mnt/vita; clamping expansion target from ${TARGET_MB} MB to 3840 MB."
+                        TARGET_MB=3840
+                    fi
+                    CUR_BYTES=$(stat -c %s /mnt/vita/android/userdata.img 2>/dev/null || echo 0)
+                    CUR_MB=$((CUR_BYTES / 1048576))
+                    if [ "${CUR_MB}" -ge 256 ] && [ "${TARGET_MB}" -gt $((CUR_MB + 16)) ]; then
+                        GROW_MB=$((TARGET_MB - CUR_MB))
+                        NEED_AVAIL_MB=$((GROW_MB + 100))
+                        AVAIL_MB=$(df -Pm /mnt/vita 2>/dev/null | awk 'NR==2 {print $4}')
+                        if [ -n "${AVAIL_MB}" ] && [ "${AVAIL_MB}" -lt "${NEED_AVAIL_MB}" ]; then
+                            echo "WARN: Not enough free space to expand userdata.img (${AVAIL_MB} MB free, need ${NEED_AVAIL_MB} MB)."
+                            printf 'Low space for resize: continuing (%s MB)\n' "${CUR_MB}" > /dev/vita-splash.msg
+                        else
+                            if [ "${TARGET_MB}" -eq 3840 ]; then
+                                TARGET_LABEL="3.75 GB"
+                            else
+                                TARGET_LABEL="$((TARGET_MB / 1024)) GB"
+                            fi
+                            echo "Expanding userdata.img from ${CUR_MB} MB to ${TARGET_MB} MB..."
+                            printf 'Checking storage before resize...\n' > /dev/vita-splash.msg
+                            /sbin/e2fsck -f -p /mnt/vita/android/userdata.img >/dev/null 2>&1
+                            if [ "$?" -ge 4 ]; then
+                                /sbin/e2fsck -f -y /mnt/vita/android/userdata.img >/dev/null 2>&1 || true
+                            fi
+                            DD_OK=1
+                            WRITTEN_MB="${CUR_MB}"
+                            REMAIN_GROW="${GROW_MB}"
+                            DONE_GROW=0
+                            while [ "${REMAIN_GROW}" -gt 0 ]; do
+                                CNT=256
+                                if [ "${REMAIN_GROW}" -lt 256 ]; then
+                                    CNT="${REMAIN_GROW}"
+                                fi
+                                if ! dd if=/dev/zero of=/mnt/vita/android/userdata.img bs=1M count="${CNT}" seek="${WRITTEN_MB}" conv=notrunc 2>/dev/null; then
+                                    DD_OK=0
+                                    break
+                                fi
+                                WRITTEN_MB=$((WRITTEN_MB + CNT))
+                                DONE_GROW=$((DONE_GROW + CNT))
+                                REMAIN_GROW=$((REMAIN_GROW - CNT))
+                                PCT=$(( (DONE_GROW * 100) / GROW_MB ))
+                                printf 'Expanding data storage to %s (%s%%)...\n' "${TARGET_LABEL}" "${PCT}" > /dev/vita-splash.msg
+                            done
+                            if [ "${DD_OK}" -eq 1 ]; then
+                                printf 'Resizing ext4 data storage...\n' > /dev/vita-splash.msg
+                                if /sbin/resize2fs /mnt/vita/android/userdata.img >/dev/null 2>&1; then
+                                    echo "Expanded userdata.img from ${CUR_MB} MB to ${TARGET_MB} MB."
+                                    sync
+                                else
+                                    echo "WARN: resize2fs failed on userdata.img; existing data remains intact."
+                                fi
+                            else
+                                echo "WARN: Failed to append space to userdata.img; existing data remains intact."
+                            fi
+                        fi
+                    fi
+                fi
             fi
         fi
 

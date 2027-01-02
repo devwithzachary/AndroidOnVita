@@ -43,6 +43,7 @@
 
 #include "gralloc_priv.h"
 #include "vita_drm.h"
+#include "vita_pixel_conv.h"
 
 namespace {
 
@@ -79,6 +80,11 @@ static int xioctl(int fd, unsigned long req, void* arg) {
 
 static uint32_t alignUp(uint32_t val, uint32_t align) {
     return (val + align - 1U) & ~(align - 1U);
+}
+
+static bool isYuv420Format(int format) {
+    return format == HAL_PIXEL_FORMAT_YV12 ||
+           format == HAL_PIXEL_FORMAT_YCbCr_420_888;
 }
 
 static uint32_t bytesPerPixelForFormat(int format) {
@@ -712,7 +718,8 @@ public:
                     const auto* hnd = reinterpret_cast<const private_handle_t*>(layer->buffer);
                     isOpaque = (layer->blendMode == HWC2_BLEND_MODE_NONE ||
                                 hnd->format == HAL_PIXEL_FORMAT_RGBX_8888 ||
-                                hnd->format == HAL_PIXEL_FORMAT_RGB_565);
+                                hnd->format == HAL_PIXEL_FORMAT_RGB_565 ||
+                                isYuv420Format(hnd->format));
                 }
                 if (isOpaque) {
                     startIdx = idx - 1U;
@@ -757,7 +764,8 @@ public:
                 uint32_t texFmt = layer->texFmt;
 
                 bool usedPrime = false;
-                if ((hnd->flags & private_handle_t::PRIV_FLAGS_VITA_PRIME) != 0) {
+                if ((hnd->flags & private_handle_t::PRIV_FLAGS_VITA_PRIME) != 0 &&
+                    bytesPerPixelForFormat(hnd->format) == 4U) {
                     const uint32_t primeHandle = importLayerPrimeCached(*layer, hnd->fd);
                     if (primeHandle != 0U) {
                         const uint32_t bpp = bytesPerPixelForFormat(hnd->format);
@@ -1240,7 +1248,7 @@ private:
         if (hnd->width < 1 || hnd->width > 2048 || hnd->height < 1 || hnd->height > 2048) {
             return false;
         }
-        return bytesPerPixelForFormat(hnd->format) != 0U;
+        return isYuv420Format(hnd->format) || bytesPerPixelForFormat(hnd->format) != 0U;
     }
 
     void destroyTextureBo(CachedTextureBo& bo) {
@@ -1326,11 +1334,59 @@ private:
                           const hwc_rect_t& damageRect, int& mappedFd,
                           ino_t& mappedIno, size_t& mappedSize, void*& mappedPtr) {
         const auto* hnd = reinterpret_cast<const private_handle_t*>(buf);
+        const bool isYuv = isYuv420Format(hnd->format);
+        const bool is565 = (hnd->format == HAL_PIXEL_FORMAT_RGB_565);
         const uint32_t bpp = bytesPerPixelForFormat(hnd->format);
-        if (bpp == 0U || hnd->fd < 0) return false;
+        if ((!isYuv && bpp == 0U) || hnd->fd < 0) return false;
 
         const uint32_t w = static_cast<uint32_t>(hnd->width);
         const uint32_t h = static_cast<uint32_t>(hnd->height);
+
+        if (isYuv || is565) {
+            const uint32_t prevHandle = bo.handle;
+            if (!ensureTextureBo(bo, w, h, 4U)) return false;
+            if (bo.handle != prevHandle) {
+                *ioTexValid = false;
+            }
+            *outTexFmt = VITA_TEX_FMT_ABGR8888;
+            if (*ioTexValid && damageValid && damageEmpty) {
+                return true;
+            }
+            void* srcMap = mapSrcCached(hnd->fd, static_cast<size_t>(hnd->size),
+                                        mappedFd, mappedIno, mappedSize, mappedPtr);
+            if (srcMap == MAP_FAILED) {
+                ALOGW("mmap layer fd=%d size=%d failed: %s", hnd->fd, hnd->size, strerror(errno));
+                return false;
+            }
+            if (!bo.map) {
+                void* m = mmap(nullptr, static_cast<size_t>(bo.size), PROT_READ | PROT_WRITE,
+                               MAP_SHARED, mDrmFd, static_cast<off_t>(bo.mmap_offset));
+                if (m != MAP_FAILED) {
+                    bo.map = m;
+                }
+            }
+            if (!bo.map || bo.map == MAP_FAILED) {
+                return false;
+            }
+            const uint8_t* srcBytes = static_cast<const uint8_t*>(srcMap);
+            uint8_t* dstBytes = static_cast<uint8_t*>(bo.map);
+            int ok = 0;
+            if (isYuv) {
+                ok = vita_conv_yv12_to_abgr8888(srcBytes, static_cast<size_t>(hnd->size),
+                                                 w, h, static_cast<uint32_t>(hnd->stride),
+                                                 dstBytes, bo.tex_stride);
+            } else {
+                ok = vita_conv_rgb565_to_abgr8888(srcBytes, static_cast<size_t>(hnd->size),
+                                                   w, h, static_cast<uint32_t>(hnd->stride) * 2U,
+                                                   dstBytes, bo.tex_stride);
+            }
+            if (!ok) {
+                return false;
+            }
+            *ioTexValid = true;
+            return true;
+        }
+
         const uint32_t srcStride = static_cast<uint32_t>(hnd->stride) * bpp;
         const uint32_t prevHandle = bo.handle;
         if (!ensureTextureBo(bo, w, h, bpp)) return false;

@@ -108,6 +108,13 @@ if [ ! -f "${ANDROID_OUT}/zImage" ]; then
     "${BUILD_DIR}/docker/scripts/build_kernel.sh"
 fi
 
+# 3.5 Build on-device Venezia firmware extractor kernel plugin (bundled in VPK only)
+echo "[3.5/4] Building on-device Venezia firmware extractor plugin..."
+cd "${BUILD_DIR}/app/fw_extractor"
+make clean || true
+make
+cd "${SRC_DIR}"
+
 # 4. Build AndroidOnVita (All-in-one Bootstrapper & Installer VPK)
 echo "[4/4] Building AndroidOnVita VPK..."
 APP_DIR_SRC="${BUILD_DIR}/app"

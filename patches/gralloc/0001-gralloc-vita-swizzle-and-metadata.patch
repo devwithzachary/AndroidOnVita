@@ -26,7 +26,7 @@ index 7ef8098..b3775be 100644
          m->base.unlock(&m->base, buffer); 
          m->base.unlock(&m->base, m->framebuffer); 
 diff --git a/modules/gralloc/gralloc.cpp b/modules/gralloc/gralloc.cpp
-index 07bbfba..6a9d5b2 100644
+index 07bbfba..555e9cb 100644
 --- a/modules/gralloc/gralloc.cpp
 +++ b/modules/gralloc/gralloc.cpp
 @@ -33,9 +33,24 @@
@@ -54,7 +54,38 @@ index 07bbfba..6a9d5b2 100644
  /*****************************************************************************/
  
  struct gralloc_context_t {
-@@ -164,6 +179,122 @@ static int gralloc_alloc_framebuffer(alloc_device_t* dev,
+@@ -62,6 +77,11 @@ extern int gralloc_lock(gralloc_module_t const* module,
+ extern int gralloc_unlock(gralloc_module_t const* module, 
+         buffer_handle_t handle);
+ 
++extern int gralloc_lock_ycbcr(gralloc_module_t const* module,
++        buffer_handle_t handle, int usage,
++        int l, int t, int w, int h,
++        struct android_ycbcr *ycbcr);
++
+ extern int gralloc_register_buffer(gralloc_module_t const* module,
+         buffer_handle_t handle);
+ 
+@@ -78,8 +98,8 @@ struct private_module_t HAL_MODULE_INFO_SYM = {
+     .base = {
+         .common = {
+             .tag = HARDWARE_MODULE_TAG,
+-            .version_major = 1,
+-            .version_minor = 0,
++            .module_api_version = GRALLOC_MODULE_API_VERSION_0_2,
++            .hal_api_version = HARDWARE_HAL_API_VERSION,
+             .id = GRALLOC_HARDWARE_MODULE_ID,
+             .name = "Graphics Memory Allocator Module",
+             .author = "The Android Open Source Project",
+@@ -89,6 +109,7 @@ struct private_module_t HAL_MODULE_INFO_SYM = {
+         .unregisterBuffer = gralloc_unregister_buffer,
+         .lock = gralloc_lock,
+         .unlock = gralloc_unlock,
++        .lock_ycbcr = gralloc_lock_ycbcr,
+     },
+     .framebuffer = 0,
+     .flags = 0,
+@@ -164,6 +185,122 @@ static int gralloc_alloc_framebuffer(alloc_device_t* dev,
      return err;
  }
  
@@ -177,7 +208,37 @@ index 07bbfba..6a9d5b2 100644
  static int gralloc_alloc_buffer(alloc_device_t* dev,
          size_t size, int /*usage*/, buffer_handle_t* pHandle)
  {
-@@ -228,23 +359,54 @@ static int gralloc_alloc(alloc_device_t* dev,
+@@ -207,6 +344,29 @@ static int gralloc_alloc(alloc_device_t* dev,
+     if (!pHandle || !pStride)
+         return -EINVAL;
+ 
++    if (format == HAL_PIXEL_FORMAT_YV12 ||
++            format == HAL_PIXEL_FORMAT_YCbCr_420_888) {
++        const size_t yStride = align(width, 16);
++        const size_t alignedH = align(height, 2);
++        const size_t cStride = align(yStride / 2, 16);
++        const size_t ySize = yStride * alignedH;
++        const size_t cSize = cStride * (alignedH / 2);
++        const size_t size = roundUpToPageSize(ySize + cSize * 2);
++
++        int err = gralloc_alloc_buffer(dev, size, usage, pHandle);
++        if (err < 0) {
++            return err;
++        }
++        private_handle_t* hnd = reinterpret_cast<private_handle_t*>(
++                const_cast<native_handle_t*>(*pHandle));
++        hnd->width = width;
++        hnd->height = height;
++        hnd->stride = yStride;
++        hnd->format = format;
++        *pStride = yStride;
++        return 0;
++    }
++
+     int bytesPerPixel = 0;
+     switch (format) {
+         case HAL_PIXEL_FORMAT_RGBA_FP16:
+@@ -228,23 +388,53 @@ static int gralloc_alloc(alloc_device_t* dev,
              return -EINVAL;
      }
  
@@ -186,8 +247,7 @@ index 07bbfba..6a9d5b2 100644
 +    bool usePrime = (width >= 32 && height >= 32) &&
 +            (format == HAL_PIXEL_FORMAT_RGBA_8888 ||
 +             format == HAL_PIXEL_FORMAT_RGBX_8888 ||
-+             format == HAL_PIXEL_FORMAT_BGRA_8888 ||
-+             format == HAL_PIXEL_FORMAT_RGB_565) &&
++             format == HAL_PIXEL_FORMAT_BGRA_8888) &&
 +            ((usage & GRALLOC_USAGE_HW_FB) == 0) &&
 +            ((usage & (GRALLOC_USAGE_HW_RENDER | GRALLOC_USAGE_HW_TEXTURE)) != 0) &&
 +            ((usage & GRALLOC_USAGE_SW_READ_MASK) != GRALLOC_USAGE_SW_READ_OFTEN) &&
@@ -276,7 +336,7 @@ index 2cd1007..a6598e4 100644
          version = sizeof(native_handle);
          numInts = sNumInts();
 diff --git a/modules/gralloc/mapper.cpp b/modules/gralloc/mapper.cpp
-index ee3e40e..771372e 100644
+index ee3e40e..8b9833a 100644
 --- a/modules/gralloc/mapper.cpp
 +++ b/modules/gralloc/mapper.cpp
 @@ -34,6 +34,8 @@
@@ -335,3 +395,44 @@ index ee3e40e..771372e 100644
      *vaddr = (void*)hnd->base;
      return 0;
  }
+@@ -185,3 +194,40 @@ int gralloc_unlock(gralloc_module_t const* /*module*/,
+         return -EINVAL;
+     return 0;
+ }
++
++int gralloc_lock_ycbcr(gralloc_module_t const* module,
++        buffer_handle_t handle, int usage,
++        int l, int t, int w, int h,
++        struct android_ycbcr *ycbcr)
++{
++    if (!ycbcr || private_handle_t::validate(handle) < 0)
++        return -EINVAL;
++
++    private_handle_t* hnd = (private_handle_t*)handle;
++    if (hnd->format != HAL_PIXEL_FORMAT_YV12 &&
++            hnd->format != HAL_PIXEL_FORMAT_YCbCr_420_888) {
++        return -EINVAL;
++    }
++
++    void* vaddr = NULL;
++    int err = gralloc_lock(module, handle, usage, l, t, w, h, &vaddr);
++    if (err < 0) {
++        return err;
++    }
++
++    const size_t yStride = (size_t)hnd->stride;
++    const size_t alignedH = ((size_t)hnd->height + 1U) & ~1U;
++    const size_t cStride = ((yStride / 2U) + 15U) & ~15U;
++    const size_t ySize = yStride * alignedH;
++    const size_t cSize = cStride * (alignedH / 2U);
++    uint8_t* base = static_cast<uint8_t*>(vaddr);
++
++    ycbcr->y = base;
++    ycbcr->cr = base + ySize;          // V plane first in YV12
++    ycbcr->cb = base + ySize + cSize;  // U plane second in YV12
++    ycbcr->ystride = yStride;
++    ycbcr->cstride = cStride;
++    ycbcr->chroma_step = 1;
++    memset(ycbcr->reserved, 0, sizeof(ycbcr->reserved));
++    return 0;
++}

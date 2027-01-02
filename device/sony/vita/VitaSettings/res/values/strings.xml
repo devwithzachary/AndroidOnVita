@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Vita Settings</string>
+    <string name="section_status">Hardware Status</string>
+    <string name="section_perf">Performance &amp; Hardware</string>
+    <string name="section_usb">USB Connection</string>
+    <string name="section_tools">Tools &amp; Power</string>
+
+    <string name="btn_refresh">Refresh Status</string>
+    <string name="toggle_cpu_boost">500 MHz CPU Boost (Opt-in)</string>
+    <string name="toggle_cpu_boost_desc">Raises max CPU clock from 444 MHz to 500 MHz. May slightly increase battery drain and warmth.</string>
+    <string name="toggle_ps_led">PS Button Blue LED</string>
+    <string name="toggle_ps_led_desc">Turn the front PS button LED on or off while Android is running.</string>
+
+    <string name="display_note_oled">Display: PS Vita 1000 OLED uses fixed hardware gamma. Runtime backlight brightness control is not available on OLED models; screen sleep and wake still work.</string>
+    <string name="display_note_lcd">Display: PS Vita 2000 Slim LCD supports dynamic backlight brightness from the Android Display settings slider.</string>
+    <string name="display_note_pstv">Display: PlayStation TV outputs over HDMI. Adjust brightness using your TV or monitor.</string>
+
+    <string name="btn_usb_adb">ADB Only</string>
+    <string name="btn_usb_mtp_adb">MTP + ADB</string>
+    <string name="btn_usb_none">Charging Only</string>
+
+    <string name="btn_export_diag">Export Diagnostics to SD2Vita</string>
+    <string name="diag_idle">Saves logs and system info to ux0:android/logs/</string>
+    <string name="diag_running">Exporting diagnostics archive...</string>
+    <string name="diag_done">Saved to ux0:android/logs/%1$s</string>
+    <string name="diag_timeout">Export timed out. Check ux0:android/logs/</string>
+
+    <string name="btn_reboot_vitaos">Reboot to VitaOS</string>
+    <string name="reboot_dialog_title">Reboot to VitaOS</string>
+    <string name="reboot_dialog_message">Android will flush all open storage safely and reboot back to VitaOS. Continue?</string>
+    <string name="dialog_cancel">Cancel</string>
+    <string name="dialog_reboot">Reboot</string>
+</resources>

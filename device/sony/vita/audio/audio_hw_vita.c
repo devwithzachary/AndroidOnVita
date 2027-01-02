@@ -21,7 +21,8 @@
 #define VITA_ALSA_CARD          0U
 #define VITA_ALSA_DEV           0U
 #define VITA_DEFAULT_RATE       48000U
-#define VITA_PERIOD_SIZE        1024U
+#define VITA_PERIOD_SIZE        512U
+#define VITA_INPUT_PERIOD_SIZE  1024U
 #define VITA_PERIOD_COUNT       4U
 #define VITA_CHANNELS           2U
 
@@ -292,7 +293,7 @@ static int vita_in_set_sample_rate(struct audio_stream *s, uint32_t rate) {
 static size_t vita_in_get_buffer_size(const struct audio_stream *s) {
     const struct vita_stream_in *in = (const struct vita_stream_in *)s;
     uint32_t ch = (in->ch_mask == AUDIO_CHANNEL_IN_MONO) ? 1U : 2U;
-    return VITA_PERIOD_SIZE * ch * sizeof(int16_t);
+    return VITA_INPUT_PERIOD_SIZE * ch * sizeof(int16_t);
 }
 
 static audio_channel_mask_t vita_in_get_channels(const struct audio_stream *s) {
@@ -531,7 +532,7 @@ static size_t vita_adev_get_input_buffer_size(const struct audio_hw_device *dev,
     (void)dev;
     if (cfg && cfg->channel_mask == AUDIO_CHANNEL_IN_MONO)
         ch = 1U;
-    return VITA_PERIOD_SIZE * ch * sizeof(int16_t);
+    return VITA_INPUT_PERIOD_SIZE * ch * sizeof(int16_t);
 }
 
 static int vita_adev_open_output_stream(struct audio_hw_device *dev,
@@ -650,11 +651,11 @@ static int vita_adev_open_input_stream(struct audio_hw_device *dev,
 
     in->cfg.channels = VITA_CHANNELS;
     in->cfg.rate = rate;
-    in->cfg.period_size = VITA_PERIOD_SIZE;
+    in->cfg.period_size = VITA_INPUT_PERIOD_SIZE;
     in->cfg.period_count = VITA_PERIOD_COUNT;
     in->cfg.format = PCM_FORMAT_S16_LE;
     in->cfg.start_threshold = 1;
-    in->cfg.stop_threshold = VITA_PERIOD_SIZE * VITA_PERIOD_COUNT;
+    in->cfg.stop_threshold = VITA_INPUT_PERIOD_SIZE * VITA_PERIOD_COUNT;
 
     in->stream.common.get_sample_rate = vita_in_get_sample_rate;
     in->stream.common.set_sample_rate = vita_in_set_sample_rate;

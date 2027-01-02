@@ -29,7 +29,7 @@ TARGET_USERIMAGES_SPARSE_EXT_DISABLED := true
 TARGET_USES_MKE2FS := true
 
 # Root mount point for SD2Vita handoff from Stage-1 initramfs
-BOARD_ROOT_EXTRA_FOLDERS += vita_storage
+BOARD_ROOT_EXTRA_FOLDERS += vita_storage config
 
 # Treble / VNDK / VINTF
 BOARD_VNDK_VERSION := current
@@ -54,7 +54,9 @@ WITH_DEXPREOPT := true
 WITH_DEXPREOPT_BOOT_IMG_AND_SYSTEM_SERVER_ONLY := false
 WITH_DEXPREOPT_DEBUG_INFO := false
 
-# Wi-Fi (Marvell 88W8787 mwifiex nl80211 + HIDL wpa_supplicant)
+# Wi-Fi & Bluetooth (Marvell 88W8787 mwifiex nl80211 + btmrvl_sdio)
+BOARD_HAVE_BLUETOOTH := true
+BOARD_BLUETOOTH_BDROID_BUILDCFG_INCLUDE_DIR := $(LOCAL_PATH)/bluetooth/include
 WPA_SUPPLICANT_VERSION := VER_0_8_X
 BOARD_WPA_SUPPLICANT_DRIVER := NL80211
 BOARD_HOSTAPD_DRIVER := NL80211

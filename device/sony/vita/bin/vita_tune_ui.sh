@@ -55,6 +55,23 @@ if [ ! -f /data/vendor/vita_tuned_v4 ]; then
     touch /data/vendor/vita_tuned_v4
 fi
 
+if [ ! -f /data/vendor/vita_tuned_v5 ]; then
+    for pkg in \
+        com.android.providers.blockednumber \
+        com.android.providers.userdictionary \
+        com.android.printservice.recommendation \
+        org.lineageos.weather.provider \
+        com.cyanogenmod.lockclock \
+        com.android.camera2 \
+        com.android.contacts \
+        com.android.calendar \
+        com.android.mms.service
+    do
+        pm disable-user --user 0 "$pkg" >/dev/null 2>&1 || true
+    done
+    touch /data/vendor/vita_tuned_v5
+fi
+
 if [ -f /vita_storage/android/microg-addon.tar.gz ] && [ ! -f /data/vendor/vita_microg_installed ]; then
     mkdir -p /data/local/tmp/microg
     if tar -xzf /vita_storage/android/microg-addon.tar.gz -C /data/local/tmp/microg; then
@@ -67,3 +84,17 @@ if [ -f /vita_storage/android/microg-addon.tar.gz ] && [ ! -f /data/vendor/vita_
     fi
     rm -rf /data/local/tmp/microg
 fi
+
+if [ -f /vita_storage/android/vita-starter-pack.tar.gz ] && [ ! -f /data/vendor/vita_starter_pack_installed ]; then
+    mkdir -p /data/local/tmp/starter_pack
+    if tar -xzf /vita_storage/android/vita-starter-pack.tar.gz -C /data/local/tmp/starter_pack; then
+        for apk in /data/local/tmp/starter_pack/*.apk; do
+            [ -f "$apk" ] && pm install -r "$apk" >/dev/null 2>&1 || true
+        done
+        touch /data/vendor/vita_starter_pack_installed
+    fi
+    rm -rf /data/local/tmp/starter_pack
+fi
+
+/system/bin/sh /vendor/bin/vita_mount_shared.sh >/dev/null 2>&1 || true
+am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/VitaShared >/dev/null 2>&1 || true

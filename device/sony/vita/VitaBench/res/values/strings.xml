@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">VitaBench</string>
+    <string name="btn_run_all">Run All</string>
+    <string name="btn_run_2d">2D HWUI</string>
+    <string name="btn_run_3d">3D GLES2</string>
+    <string name="btn_run_video">Video</string>
+    <string name="btn_run_sys">System</string>
+    <string name="status_ready">Ready. Tap a suite or press X on Run All.</string>
+</resources>
