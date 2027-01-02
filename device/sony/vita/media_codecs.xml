@@ -1,5 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <MediaCodecs>
+    <Decoders>
+        <MediaCodec name="OMX.vita.video.decoder.avc" type="video/avc">
+            <Limit name="size" min="16x16" max="1920x1088" />
+            <Limit name="alignment" value="16x16" />
+            <Limit name="block-size" value="16x16" />
+            <Limit name="block-count" range="1-8160" />
+            <Limit name="blocks-per-second" range="1-245760" />
+            <Limit name="bitrate" range="1-20000000" />
+            <Feature name="adaptive-playback" />
+        </MediaCodec>
+    </Decoders>
     <Include href="media_codecs_google_audio.xml" />
     <Include href="media_codecs_google_video_le.xml" />
 </MediaCodecs>

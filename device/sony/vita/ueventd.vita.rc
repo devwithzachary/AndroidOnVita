@@ -11,3 +11,4 @@
 /dev/input/*              0660   root       input
 /dev/uinput               0660   system     input
 /dev/i2c-1                0660   system     system
+/dev/video0               0666   system     media

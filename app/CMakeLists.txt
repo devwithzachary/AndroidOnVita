@@ -18,7 +18,7 @@ set(VITA_APP_NAME "AndroidOnVita")
 # Title ID for the application (9 uppercase alphanumeric characters)
 set(VITA_TITLEID  "ANDONVITA")
 
-set(VITA_VERSION  "00.20")
+set(VITA_VERSION  "00.30")
 
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wall -Os -ffunction-sections -fdata-sections")
 set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -Wl,--gc-sections -Wl,--defsym=__sce_headroom=0x10000")
@@ -93,6 +93,11 @@ if(DEFINED ANDROID_FILES_DIR AND EXISTS "${ANDROID_FILES_DIR}")
       message(WARNING "  - Optional payload file not found: ${ANDROID_FILES_DIR}/${item}")
     endif()
   endforeach()
+endif()
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/fw_extractor/fw-extractor.skprx")
+  message(STATUS "  + Bundling: fw-extractor.skprx")
+  list(APPEND VPK_RESOURCES FILE "${CMAKE_CURRENT_SOURCE_DIR}/fw_extractor/fw-extractor.skprx" "data/fw-extractor.skprx")
 endif()
 
 vita_create_vpk(${PROJECT_NAME}.vpk ${VITA_TITLEID} ${PROJECT_NAME}.self

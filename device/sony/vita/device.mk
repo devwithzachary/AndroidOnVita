@@ -109,6 +109,7 @@ PRODUCT_PACKAGES += \
     Moonlight \
     VitaSettings \
     vndk_package \
+    libstagefrighthw \
     libstagefright_soft_aacdec.vendor \
     libstagefright_soft_aacenc.vendor \
     libstagefright_soft_amrdec.vendor \

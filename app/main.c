@@ -95,6 +95,7 @@ typedef struct {
   int payload_present;
   int loader_present;
   int wifi_present;
+  int vip_fw_present;
   int system_img_present;
   int vendor_img_present;
   int userdata_img_present;
@@ -542,6 +543,13 @@ static void check_mount_files(const char *mount, MountFileStatus *status) {
   snprintf(path, sizeof(path), "%sandroid/wpa_supplicant.conf", mount);
   status->wifi_present = file_exists(path);
 
+  snprintf(path, sizeof(path), "%sandroid/firmware/venezia/vipimg.bin", mount);
+  status->vip_fw_present = (get_file_size(path) >= 0x40000);
+  if (!status->vip_fw_present) {
+    snprintf(path, sizeof(path), "%slinux/firmware/venezia/vipimg.bin", mount);
+    status->vip_fw_present = (get_file_size(path) >= 0x40000);
+  }
+
   snprintf(path, sizeof(path), "%sandroid/system.img", mount);
   status->system_img_present = (get_file_size(path) >= (100LL * 1024LL * 1024LL));
 
@@ -848,8 +856,59 @@ typedef enum {
   WIZ_FSTATE_WRITING,
   WIZ_FSTATE_DONE,
   WIZ_FSTATE_KEPT,
+  WIZ_FSTATE_SKIPPED,
   WIZ_FSTATE_ERROR
 } WizFileState;
+
+/*
+ * Ensures <mount>android/firmware/venezia/vipimg.bin is present by reusing a
+ * dual-boot LinuxOnVita copy when available or decrypting os0:kd/vipimg.skprx
+ * on-device with fw-extractor.skprx.
+ * Returns: 1 = already present, 0 = newly extracted/copied, -1 = skipped/failed.
+ */
+static int extract_vip_firmware(const char *mount) {
+  char dst_vip[160];
+  snprintf(dst_vip, sizeof(dst_vip), "%sandroid/firmware/venezia/vipimg.bin", mount);
+  if (get_file_size(dst_vip) >= 0x40000) {
+    return 1;
+  }
+
+  char dir[128];
+  snprintf(dir, sizeof(dir), "%sandroid", mount);
+  sceIoMkdir(dir, 0777);
+  snprintf(dir, sizeof(dir), "%sandroid/firmware", mount);
+  sceIoMkdir(dir, 0777);
+  snprintf(dir, sizeof(dir), "%sandroid/firmware/venezia", mount);
+  sceIoMkdir(dir, 0777);
+
+  char linux_vip[160];
+  snprintf(linux_vip, sizeof(linux_vip), "%slinux/firmware/venezia/vipimg.bin", mount);
+  if (get_file_size(linux_vip) >= 0x40000) {
+    if (copy_file(linux_vip, dst_vip, 1) == 0 && get_file_size(dst_vip) >= 0x40000) {
+      sceIoSync(mount, 0);
+      return 0;
+    }
+  }
+
+  if (!file_exists("app0:data/fw-extractor.skprx")) {
+    return -1;
+  }
+
+  char tmp_skprx[160];
+  snprintf(tmp_skprx, sizeof(tmp_skprx), "%sandroid/.fw-extractor.skprx", mount);
+  if (copy_file("app0:data/fw-extractor.skprx", tmp_skprx, 1) != 0) {
+    return -1;
+  }
+
+  taiLoadStartKernelModule(tmp_skprx, strlen(mount) + 1, (void *)mount, 0);
+  sceIoRemove(tmp_skprx);
+  sceIoSync(mount, 0);
+
+  if (get_file_size(dst_vip) >= 0x40000) {
+    return 0;
+  }
+  return -1;
+}
 
 static void draw_wizard_install_step(const char *mount, int cur_idx, int total, float progress,
                                      const char *cur_label, const WizFileState *states) {
@@ -878,6 +937,7 @@ static void draw_wizard_install_step(const char *mount, int cur_idx, int total, 
   gui_draw_md3_card(&r_list, MD3_RADIUS_LG, MD3_DARK_SURFACE_CONTAINER, MD3_DARK_OUTLINE_VARIANT, 1);
   gui_draw_md3_text(42, 246, "ASSET TRANSFER STATUS", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
 
+  int num_bundle = (int)(sizeof(g_bundle_files) / sizeof(g_bundle_files[0]));
   int cols = 2;
   int rows = (total + 1) / cols;
   for (int i = 0; i < total; i++) {
@@ -886,7 +946,8 @@ static void draw_wizard_install_step(const char *mount, int cur_idx, int total, 
     int cell_x = 42 + col * 448;
     int cell_y = 272 + row * 31;
 
-    gui_draw_md3_text_clipped(cell_x, cell_y + 2, 310, g_bundle_files[i].dst_rel, MD3_DARK_ON_SURFACE, MD3_FONT_MONO_SM);
+    const char *item_name = (i < num_bundle) ? g_bundle_files[i].dst_rel : "firmware/venezia/vipimg.bin";
+    gui_draw_md3_text_clipped(cell_x, cell_y + 2, 310, item_name, MD3_DARK_ON_SURFACE, MD3_FONT_MONO_SM);
 
     const char *st_text = "Pending";
     uint32_t st_bg = MD3_DARK_SURFACE_CONTAINER_HIGHEST;
@@ -903,6 +964,10 @@ static void draw_wizard_install_step(const char *mount, int cur_idx, int total, 
       st_text = "Kept";
       st_bg = MD3_DARK_SECONDARY_CONTAINER;
       st_fg = MD3_DARK_ON_SECONDARY_CONTAINER;
+    } else if (states[i] == WIZ_FSTATE_SKIPPED) {
+      st_text = "Skipped";
+      st_bg = MD3_DARK_WARNING_CONTAINER;
+      st_fg = MD3_DARK_ON_WARNING_CONTAINER;
     } else if (states[i] == WIZ_FSTATE_ERROR) {
       st_text = "Error";
       st_bg = MD3_DARK_ERROR_CONTAINER;
@@ -946,8 +1011,9 @@ static int run_install_wizard(int is_first_run, int start_step) {
       sceIoMkdir(linux_dir, 0777);
 
       int num_files = (int)(sizeof(g_bundle_files) / sizeof(g_bundle_files[0]));
+      int total_steps = num_files + 1;
       WizFileState states[16];
-      for (int i = 0; i < num_files && i < 16; i++) {
+      for (int i = 0; i < total_steps && i < 16; i++) {
         states[i] = WIZ_FSTATE_PENDING;
       }
 
@@ -964,14 +1030,14 @@ static int run_install_wizard(int is_first_run, int start_step) {
           states[i] = WIZ_FSTATE_KEPT;
           last_kept++;
           snprintf(lbl, sizeof(lbl), "Preserved existing %s", g_bundle_files[i].dst_rel);
-          draw_wizard_install_step(mount, -1, num_files, (float)(i + 1) / (float)num_files, lbl, states);
+          draw_wizard_install_step(mount, -1, total_steps, (float)(i + 1) / (float)total_steps, lbl, states);
           sceKernelDelayThread(80 * 1000);
           continue;
         }
 
         states[i] = WIZ_FSTATE_WRITING;
-        snprintf(lbl, sizeof(lbl), "Writing %s (%d of %d)...", g_bundle_files[i].dst_rel, i + 1, num_files);
-        draw_wizard_install_step(mount, i, num_files, (float)i / (float)num_files, lbl, states);
+        snprintf(lbl, sizeof(lbl), "Writing %s (%d of %d)...", g_bundle_files[i].dst_rel, i + 1, total_steps);
+        draw_wizard_install_step(mount, i, total_steps, (float)i / (float)total_steps, lbl, states);
 
         int res = copy_file(src, dst, g_bundle_files[i].overwrite_if_exists);
         if (res == 0) {
@@ -983,7 +1049,29 @@ static int run_install_wizard(int is_first_run, int start_step) {
             last_errors++;
           }
         }
-        draw_wizard_install_step(mount, -1, num_files, (float)(i + 1) / (float)num_files, lbl, states);
+        draw_wizard_install_step(mount, -1, total_steps, (float)(i + 1) / (float)total_steps, lbl, states);
+      }
+
+      /* Final non-fatal step: extract console's own Venezia H.264 firmware */
+      if (num_files < 16) {
+        states[num_files] = WIZ_FSTATE_WRITING;
+        draw_wizard_install_step(mount, num_files, total_steps,
+                                 (float)num_files / (float)total_steps,
+                                 "Extracting video codec firmware (vipimg.bin)...", states);
+        int fw_rc = extract_vip_firmware(mount);
+        if (fw_rc == 1) {
+          states[num_files] = WIZ_FSTATE_KEPT;
+          last_kept++;
+        } else if (fw_rc == 0) {
+          states[num_files] = WIZ_FSTATE_DONE;
+          last_copied++;
+        } else {
+          states[num_files] = WIZ_FSTATE_SKIPPED;
+        }
+        draw_wizard_install_step(mount, -1, total_steps, 1.0f,
+                                 fw_rc >= 0 ? "Video codec firmware ready" :
+                                              "Video codec firmware skipped (software decode active)",
+                                 states);
       }
 
       /* Sync loaders to ux0: for fallback compatibility */
@@ -995,7 +1083,8 @@ static int run_install_wizard(int is_first_run, int start_step) {
       }
 
       if (last_errors == 0) {
-        write_vpk_version_marker(mount);
+        extract_vip_firmware(mount);
+  write_vpk_version_marker(mount);
       }
 
       sceIoSync("ux0:", 0);
@@ -1476,6 +1565,7 @@ static int copy_boot_files_to_mount(const char *mount) {
     }
   }
 
+  extract_vip_firmware(mount);
   write_vpk_version_marker(mount);
 
   /* Synchronize storage devices to flush all newly copied files and metadata */
@@ -2154,7 +2244,7 @@ static void render_main_ui(const MountFileStatus *status, int installed, int has
     const char *chip_text;
     uint32_t chip_bg;
     uint32_t chip_fg;
-  } asset_rows[5] = {
+  } asset_rows[6] = {
     { "Kernel Image (zImage)",
       status->kernel_present ? "Present" : "Missing",
       status->kernel_present ? MD3_DARK_TERTIARY_CONTAINER : MD3_DARK_ERROR_CONTAINER,
@@ -2175,27 +2265,31 @@ static void render_main_ui(const MountFileStatus *status, int installed, int has
       (status->system_img_present && status->vendor_img_present) ? "Present" :
       ((status->system_img_present || status->vendor_img_present) ? "Partial" : "Missing"),
       (status->system_img_present && status->vendor_img_present) ? MD3_DARK_TERTIARY_CONTAINER : MD3_DARK_WARNING_CONTAINER,
-      (status->system_img_present && status->vendor_img_present) ? MD3_DARK_ON_TERTIARY_CONTAINER : MD3_DARK_ON_WARNING_CONTAINER }
+      (status->system_img_present && status->vendor_img_present) ? MD3_DARK_ON_TERTIARY_CONTAINER : MD3_DARK_ON_WARNING_CONTAINER },
+    { "Video Codec FW (vipimg.bin)",
+      status->vip_fw_present ? "Extracted" : "Not extracted",
+      status->vip_fw_present ? MD3_DARK_TERTIARY_CONTAINER : MD3_DARK_WARNING_CONTAINER,
+      status->vip_fw_present ? MD3_DARK_ON_TERTIARY_CONTAINER : MD3_DARK_ON_WARNING_CONTAINER }
   };
 
-  for (int r = 0; r < 5; r++) {
-    int ry = 176 + r * 30;
+  for (int r = 0; r < 6; r++) {
+    int ry = 168 + r * 26;
     gui_draw_md3_text(486, ry + 2, asset_rows[r].label, MD3_DARK_ON_SURFACE, MD3_FONT_BODY_MD);
     gui_draw_md3_chip_right(924, ry, asset_rows[r].chip_text, asset_rows[r].chip_bg, asset_rows[r].chip_fg, MD3_RGBA(0, 0, 0, 0));
-    if (r < 4) {
-      gui_draw_rect(486, ry + 26, 438, 1, MD3_DARK_OUTLINE_VARIANT);
+    if (r < 5) {
+      gui_draw_rect(486, ry + 24, 438, 1, MD3_DARK_OUTLINE_VARIANT);
     }
   }
 
-  gui_draw_rect(482, 328, 444, 1, MD3_DARK_OUTLINE_VARIANT);
+  gui_draw_rect(482, 326, 444, 1, MD3_DARK_OUTLINE_VARIANT);
 
   /* Target metadata block */
   char dst_info[64];
   snprintf(dst_info, sizeof(dst_info), "%sandroid/", target_mount);
-  gui_draw_md3_text(486, 338, "Destination", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
-  gui_draw_md3_text(596, 338, dst_info, MD3_DARK_PRIMARY, MD3_FONT_MONO_SM);
+  gui_draw_md3_text(486, 336, "Destination", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
+  gui_draw_md3_text(596, 336, dst_info, MD3_DARK_PRIMARY, MD3_FONT_MONO_SM);
 
-  gui_draw_md3_text(486, 360, "Data Storage", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
+  gui_draw_md3_text(486, 358, "Data Storage", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
   if (status->userdata_img_present) {
     char ud_path[96], ud_sz[16], ud_buf[64];
     snprintf(ud_path, sizeof(ud_path), "%sandroid/userdata.img", target_mount);
@@ -2204,33 +2298,33 @@ static void render_main_ui(const MountFileStatus *status, int installed, int has
     unsigned int target_mb = kUserdataSizesMb[g_userdata_size_idx];
     if (target_mb > cur_mb + 16U) {
       snprintf(ud_buf, sizeof(ud_buf), "%s -> %u GB (on boot)", ud_sz, target_mb / 1024U);
-      gui_draw_md3_text(596, 360, ud_buf, MD3_DARK_PRIMARY, MD3_FONT_BODY_MD);
+      gui_draw_md3_text(596, 358, ud_buf, MD3_DARK_PRIMARY, MD3_FONT_BODY_MD);
     } else if (cur_mb + 16U < kUserdataSizesMb[NUM_USERDATA_SIZES - 1]) {
       snprintf(ud_buf, sizeof(ud_buf), "%s (Tap to expand)", ud_sz);
-      gui_draw_md3_text(596, 360, ud_buf, MD3_DARK_TERTIARY, MD3_FONT_BODY_MD);
+      gui_draw_md3_text(596, 358, ud_buf, MD3_DARK_TERTIARY, MD3_FONT_BODY_MD);
     } else {
       snprintf(ud_buf, sizeof(ud_buf), "%s (max)", ud_sz);
-      gui_draw_md3_text(596, 360, ud_buf, MD3_DARK_TERTIARY, MD3_FONT_BODY_MD);
+      gui_draw_md3_text(596, 358, ud_buf, MD3_DARK_TERTIARY, MD3_FONT_BODY_MD);
     }
   } else {
     char ud_buf[48];
     snprintf(ud_buf, sizeof(ud_buf), "%u GB (Tap to change)",
              kUserdataSizesMb[g_userdata_size_idx] / 1024U);
-    gui_draw_md3_text(596, 360, ud_buf, MD3_DARK_PRIMARY, MD3_FONT_BODY_MD);
+    gui_draw_md3_text(596, 358, ud_buf, MD3_DARK_PRIMARY, MD3_FONT_BODY_MD);
   }
 
   char free_str[16];
   format_size(g_mounts[g_selected_mount_idx].free_bytes, free_str, sizeof(free_str));
-  gui_draw_md3_text(486, 382, "Free Space", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
-  gui_draw_md3_text(596, 382, free_str, MD3_DARK_ON_SURFACE, MD3_FONT_BODY_MD);
+  gui_draw_md3_text(486, 380, "Free Space", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
+  gui_draw_md3_text(596, 380, free_str, MD3_DARK_ON_SURFACE, MD3_FONT_BODY_MD);
 
-  gui_draw_md3_text(486, 404, "Storage Role", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
+  gui_draw_md3_text(486, 402, "Storage Role", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_LABEL_SM);
   if (!is_target_supported && g_mounts[g_selected_mount_idx].block_reason[0]) {
-    gui_draw_md3_text_clipped(596, 404, 326, g_mounts[g_selected_mount_idx].block_reason, MD3_DARK_ERROR, MD3_FONT_LABEL_SM);
+    gui_draw_md3_text_clipped(596, 402, 326, g_mounts[g_selected_mount_idx].block_reason, MD3_DARK_ERROR, MD3_FONT_LABEL_SM);
   } else if (strcmp(target_mount, "ux0:") == 0) {
-    gui_draw_md3_text(596, 404, "SD2Vita (Recommended)", MD3_DARK_TERTIARY, MD3_FONT_BODY_MD);
+    gui_draw_md3_text(596, 402, "SD2Vita (Recommended)", MD3_DARK_TERTIARY, MD3_FONT_BODY_MD);
   } else {
-    gui_draw_md3_text(596, 404, "SD2Vita / Secondary Storage", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_BODY_MD);
+    gui_draw_md3_text(596, 402, "SD2Vita / Secondary Storage", MD3_DARK_ON_SURFACE_VARIANT, MD3_FONT_BODY_MD);
   }
 
   /* Bottom Action Bar */

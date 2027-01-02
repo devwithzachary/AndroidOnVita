@@ -13,8 +13,11 @@ on early-init
     symlink /dev/binderfs/hwbinder /dev/hwbinder
     symlink /dev/binderfs/vndbinder /dev/vndbinder
 
-    # Point kernel firmware loader at /vendor/firmware for SD8787 Wi-Fi/BT reloads
-    write /sys/module/firmware_class/parameters/path /vendor/firmware
+    # Unified writable firmware search dir so kernel finds both /vendor/firmware/mrvl
+    # and on-device extracted Venezia firmware (venezia/vipimg.bin).
+    mkdir /dev/firmware 0755 root root
+    symlink /vendor/firmware/mrvl /dev/firmware/mrvl
+    write /sys/module/firmware_class/parameters/path /dev/firmware
 
     # Expose fb0 at Android's /dev/graphics/fb0 path for gralloc.default
     mkdir /dev/graphics 0755 root graphics
@@ -36,6 +39,8 @@ on init
     chown root graphics /dev/dri/card0
     chmod 0666 /dev/dri/renderD128
     chown root graphics /dev/dri/renderD128
+    chmod 0666 /dev/video0
+    chown system media /dev/video0
 
     # Ensure EventHub and audio HAL can access pre-existing devtmpfs nodes
     chmod 0666 /dev/input/event0
@@ -118,6 +123,11 @@ on boot
     write /dev/vita-splash.msg "Starting LineageOS UI..."
     # Use BBR congestion control over Wi-Fi for lower latency
     write /proc/sys/net/ipv4/tcp_congestion_control bbr
+    # Tune UDP socket buffers for low-loss Wi-Fi video streaming (Moonlight)
+    write /proc/sys/net/core/rmem_max 4194304
+    write /proc/sys/net/core/rmem_default 1048576
+    write /proc/sys/net/core/wmem_max 2097152
+    write /proc/sys/net/core/netdev_max_backlog 2500
     # Enable ADB over Wi-Fi for early bring-up debugging
     setprop service.adb.tcp.port 5555
     start adbd

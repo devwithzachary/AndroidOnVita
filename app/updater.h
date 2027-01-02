@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 /* Current application release version */
-#define CURRENT_APP_VERSION "v0.3.0-ALPHA1"
+#define CURRENT_APP_VERSION "v0.3.0-ALPHA2"
 #define DEFAULT_USERDATA_MB 3072U
 
 /* GitHub Repository Release Endpoints */
